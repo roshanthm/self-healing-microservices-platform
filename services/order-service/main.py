@@ -1,10 +1,12 @@
 import os
 import asyncio
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 import asyncpg
 import redis.asyncio as redis
 import aio_pika
+import json
 
 app = FastAPI(title="Order Service")
 
@@ -13,6 +15,20 @@ Instrumentator().instrument(app).expose(app)
 DB_URL = os.getenv("DATABASE_URL")
 REDIS_URL = os.getenv("REDIS_URL")
 RMQ_URL = os.getenv("RABBITMQ_URL")
+
+failure_mode = False
+rmq_exchange = None
+
+@app.middleware("http")
+async def chaos_middleware(request: Request, call_next):
+    if failure_mode and request.url.path not in ["/metrics", "/chaos/fail"]:
+        await asyncio.sleep(1)
+        if rmq_exchange:
+            msg = json.dumps({"service": "order-service", "msg": "order-service degraded performance due to cache saturation"}).encode()
+            await rmq_exchange.publish(aio_pika.Message(body=msg), routing_key="order.failed")
+        return JSONResponse(status_code=500, content={"error": "Chaos injected failure in order-service"})
+    response = await call_next(request)
+    return response
 
 @app.on_event("startup")
 async def startup_event():
@@ -40,12 +56,21 @@ async def startup_event():
     await r.ping()
     await r.close()
     
-    # Setup RabbitMQ
+    global rmq_exchange
     connection = await aio_pika.connect_robust(RMQ_URL)
-    async with connection:
-        channel = await connection.channel()
-        await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+    channel = await connection.channel()
+    rmq_exchange = await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
 
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "order-service"}
+
+@app.post("/chaos/fail")
+async def toggle_failure(enable: bool = True):
+    global failure_mode
+    failure_mode = enable
+    return {"failure_mode": failure_mode}
+
+@app.get("/order")
+async def dummy_order():
+    return {"status": "order placed"}

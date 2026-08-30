@@ -1,0 +1,54 @@
+import os
+import asyncio
+import json
+import aio_pika
+from diagnosis import diagnose
+from remediation import execute_remediation
+
+RMQ_URL = os.getenv("RABBITMQ_URL")
+debouncer = {}
+
+async def process_incident(service: str, msgs: list):
+    print(f"Processing debounced incident for {service}. Total alerts: {len(msgs)}")
+    incident_msg = " | ".join(msgs)
+    
+    try:
+        diagnosis = await diagnose(incident_msg)
+        print(f"Diagnosis completed: {diagnosis}")
+        await execute_remediation(diagnosis)
+    except Exception as e:
+        print(f"Failed to handle incident for {service}: {e}")
+    finally:
+        if service in debouncer:
+            del debouncer[service]
+
+async def start_consumer():
+    connection = await aio_pika.connect_robust(RMQ_URL)
+    channel = await connection.channel()
+    exchange = await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+    
+    queue = await channel.declare_queue('', exclusive=True)
+    await queue.bind(exchange, routing_key="*.failed")
+    
+    print("Listening for failure events on RabbitMQ...")
+    async with queue.iterator() as queue_iter:
+        async for message in queue_iter:
+            async with message.process():
+                payload = json.loads(message.body.decode())
+                service = payload.get("service")
+                msg = payload.get("msg")
+                print(f"Received alert from {service}: {msg}")
+                
+                if service not in debouncer:
+                    debouncer[service] = {"msgs": [msg], "task": None}
+                    task = asyncio.create_task(
+                        asyncio.sleep(5)
+                    )
+                    
+                    def on_timeout(t, s=service):
+                        asyncio.create_task(process_incident(s, debouncer[s]["msgs"]))
+                        
+                    task.add_done_callback(on_timeout)
+                    debouncer[service]["task"] = task
+                else:
+                    debouncer[service]["msgs"].append(msg)

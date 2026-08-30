@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   postgres:
-    image: postgres:15-alpine
+    image: pgvector/pgvector:pg15
     container_name: sentinelops-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -99,6 +99,26 @@ services:
       - "3000:3000"
     depends_on:
       - prometheus
+
+  ai-agent:
+    build: ./ai-agent
+    container_name: sentinelops-ai-agent
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - REDIS_URL=redis://redis:6379/3
+      - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    volumes:
+      # KNOWN TRADE-OFF: Mounting docker.sock gives root-equivalent access to the host daemon.
+      # This is risky, but mitigated because the LLM's action space is hard-bounded by 
+      # schemas.py Enums. Only pre-validated enum values reach the remediation execution.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
 
 volumes:
   postgres_data:

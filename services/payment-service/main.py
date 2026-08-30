@@ -6,6 +6,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 import asyncpg
 import redis.asyncio as redis
 import aio_pika
+import json
 
 app = FastAPI(title="Payment Service")
 
@@ -16,11 +17,15 @@ REDIS_URL = os.getenv("REDIS_URL")
 RMQ_URL = os.getenv("RABBITMQ_URL")
 
 failure_mode = False
+rmq_exchange = None
 
 @app.middleware("http")
 async def chaos_middleware(request: Request, call_next):
     if failure_mode and request.url.path not in ["/metrics", "/chaos/fail"]:
         await asyncio.sleep(1) # Artificial latency
+        if rmq_exchange:
+            msg = json.dumps({"service": "payment-service", "msg": "payment-service error rate spikes with rising latency but CPU is normal"}).encode()
+            await rmq_exchange.publish(aio_pika.Message(body=msg), routing_key="payment.failed")
         return JSONResponse(status_code=500, content={"error": "Chaos injected failure"})
     response = await call_next(request)
     return response
@@ -49,10 +54,10 @@ async def startup_event():
     await r.ping()
     await r.close()
     
+    global rmq_exchange
     connection = await aio_pika.connect_robust(RMQ_URL)
-    async with connection:
-        channel = await connection.channel()
-        await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+    channel = await connection.channel()
+    rmq_exchange = await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
 
 @app.get("/health")
 async def health():
