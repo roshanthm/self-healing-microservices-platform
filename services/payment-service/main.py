@@ -1,0 +1,69 @@
+import os
+import asyncio
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
+import asyncpg
+import redis.asyncio as redis
+import aio_pika
+
+app = FastAPI(title="Payment Service")
+
+Instrumentator().instrument(app).expose(app)
+
+DB_URL = os.getenv("DATABASE_URL")
+REDIS_URL = os.getenv("REDIS_URL")
+RMQ_URL = os.getenv("RABBITMQ_URL")
+
+failure_mode = False
+
+@app.middleware("http")
+async def chaos_middleware(request: Request, call_next):
+    if failure_mode and request.url.path not in ["/metrics", "/chaos/fail"]:
+        await asyncio.sleep(1) # Artificial latency
+        return JSONResponse(status_code=500, content={"error": "Chaos injected failure"})
+    response = await call_next(request)
+    return response
+
+@app.on_event("startup")
+async def startup_event():
+    for i in range(5):
+        try:
+            conn = await asyncpg.connect(DB_URL)
+            await conn.execute('''
+                CREATE TABLE IF NOT EXISTS payments (
+                    id SERIAL PRIMARY KEY,
+                    order_id INT NOT NULL,
+                    amount DECIMAL NOT NULL,
+                    status VARCHAR(50) NOT NULL
+                )
+            ''')
+            await conn.close()
+            break
+        except Exception as e:
+            if i == 4:
+                raise e
+            await asyncio.sleep(2)
+            
+    r = redis.from_url(REDIS_URL)
+    await r.ping()
+    await r.close()
+    
+    connection = await aio_pika.connect_robust(RMQ_URL)
+    async with connection:
+        channel = await connection.channel()
+        await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "service": "payment-service"}
+
+@app.post("/chaos/fail")
+async def toggle_failure(enable: bool = True):
+    global failure_mode
+    failure_mode = enable
+    return {"failure_mode": failure_mode}
+
+@app.get("/pay")
+async def dummy_pay():
+    return {"status": "payment processed"}
