@@ -11,29 +11,34 @@ REDIS_URL = os.getenv("REDIS_URL")
 
 async def setup_incidents_table():
     conn = await asyncpg.connect(DB_URL)
+    await conn.execute('DROP TABLE IF EXISTS incidents')
     await conn.execute('''
         CREATE TABLE IF NOT EXISTS incidents (
             id SERIAL PRIMARY KEY,
             service VARCHAR(255),
+            event_msg TEXT,
+            runbook_chunk TEXT,
             root_cause TEXT,
+            confidence FLOAT,
             action_taken VARCHAR(255),
             status VARCHAR(50),
             time_to_resolution_seconds INT,
             post_mortem TEXT,
+            resolved_at TIMESTAMP,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
     await conn.close()
 
-async def record_incident(service: str, root_cause: str, action_taken: str, status: str, ttr: int, post_mortem: str):
+async def record_incident(service: str, event_msg: str, runbook_chunk: str, root_cause: str, confidence: float, action_taken: str, status: str, ttr: int, post_mortem: str, resolved_at: str = None):
     conn = await asyncpg.connect(DB_URL)
     await conn.execute('''
-        INSERT INTO incidents (service, root_cause, action_taken, status, time_to_resolution_seconds, post_mortem)
-        VALUES ($1, $2, $3, $4, $5, $6)
-    ''', service, root_cause, action_taken, status, ttr, post_mortem)
+        INSERT INTO incidents (service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, time_to_resolution_seconds, post_mortem, resolved_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    ''', service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, ttr, post_mortem, resolved_at)
     await conn.close()
 
-async def execute_remediation(diagnosis: DiagnosisResult):
+async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runbook_chunk: str):
     service = diagnosis.target_service.value
     r = redis.from_url(REDIS_URL)
     now = time.time()
@@ -45,13 +50,18 @@ async def execute_remediation(diagnosis: DiagnosisResult):
     
     if count >= 2:
         print(f"Circuit breaker triggered for {service} ({count} remediations in last 10m). Escalating.")
+        from datetime import datetime
         await record_incident(
             service=service,
+            event_msg=event_msg,
+            runbook_chunk=runbook_chunk,
             root_cause=diagnosis.root_cause,
+            confidence=diagnosis.confidence,
             action_taken="None",
             status="escalated_to_human",
             ttr=0,
-            post_mortem="Circuit breaker triggered. Escalate to human."
+            post_mortem="Circuit breaker triggered. Escalate to human.",
+            resolved_at=None
         )
         await r.close()
         return
@@ -96,12 +106,19 @@ async def execute_remediation(diagnosis: DiagnosisResult):
     status = "resolved" if resolved else "escalated_to_human"
     post_mortem = f"Auto-remediation applied {diagnosis.recommended_action}. Verification {'passed' if resolved else 'failed'}."
     
+    from datetime import datetime
+    resolved_time = datetime.now() if resolved else None
+
     await record_incident(
         service=service,
+        event_msg=event_msg,
+        runbook_chunk=runbook_chunk,
         root_cause=diagnosis.root_cause,
+        confidence=diagnosis.confidence,
         action_taken=diagnosis.recommended_action.value,
         status=status,
         ttr=ttr,
-        post_mortem=post_mortem
+        post_mortem=post_mortem,
+        resolved_at=resolved_time
     )
     print(f"Incident for {service} {status} in {ttr}s.")

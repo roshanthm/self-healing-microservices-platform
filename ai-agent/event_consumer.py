@@ -13,9 +13,9 @@ async def process_incident(service: str, msgs: list):
     incident_msg = " | ".join(msgs)
     
     try:
-        diagnosis = await diagnose(incident_msg)
+        diagnosis, context = await diagnose(incident_msg)
         print(f"Diagnosis completed: {diagnosis}")
-        await execute_remediation(diagnosis)
+        await execute_remediation(diagnosis, incident_msg, context)
     except Exception as e:
         print(f"Failed to handle incident for {service}: {e}")
     finally:

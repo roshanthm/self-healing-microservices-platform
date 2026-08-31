@@ -45,7 +45,7 @@ async def setup_db():
             
     await conn.close()
 
-async def diagnose(incident_msg: str) -> DiagnosisResult:
+async def diagnose(incident_msg: str) -> tuple[DiagnosisResult, str]:
     conn = await asyncpg.connect(DB_URL)
     emb = get_embedding(incident_msg)
     
@@ -69,7 +69,7 @@ async def diagnose(incident_msg: str) -> DiagnosisResult:
                 raw_response = raw_response[raw_response.find("{"):raw_response.rfind("}")+1]
             data = json.loads(raw_response)
             result = DiagnosisResult(**data)
-            return result
+            return result, context
         except (json.JSONDecodeError, ValidationError) as e:
             if attempt == 1:
                 print(f"Validation failed twice: {e}")

@@ -108,6 +108,8 @@ services:
       - REDIS_URL=redis://redis:6379/3
       - RABBITMQ_URL=amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    ports:
+      - "8000:8000"
     volumes:
       # KNOWN TRADE-OFF: Mounting docker.sock gives root-equivalent access to the host daemon.
       # This is risky, but mitigated because the LLM's action space is hard-bounded by 
@@ -119,6 +121,13 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  dashboard:
+    build: ./dashboard
+    container_name: sentinelops-dashboard
+    ports:
+      - "3001:80"
+    depends_on:
+      - ai-agent
 
 volumes:
   postgres_data:
