@@ -137,7 +137,7 @@ function App() {
             </div>
 
             {/* Right Col: Details */}
-            <div className="col-span-8 bg-slate-900/20 rounded-2xl flex flex-col border border-slate-800/30 shadow-2xl">
+            <div className="col-span-8 bg-slate-900/20 rounded-2xl flex flex-col border border-slate-800/30 shadow-2xl overflow-hidden min-h-0">
               {selectedIncident ? (
                 <div className="flex-1 overflow-y-auto p-8 custom-scrollbar">
                   

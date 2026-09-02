@@ -35,6 +35,7 @@ This is the most critical part of SentinelOps. AI interventions are strictly bou
 
 * **Bounded Action Space**: The AI agent cannot execute arbitrary code or shell commands. It is restricted to a predefined list of `enum-only` actions (e.g., `RestartService`, `ClearCache`, `KillDatabaseLock`).
 * **Circuit Breaker**: To prevent remediation loops, the system implements a strict rate limit. It allows a maximum of **2 auto-remediations per 10 minutes**. If a service continues to fail after reaching this limit, the AI agent stops acting and escalates the issue to a human operator.
+* **Escalation Notification**: On escalation, the system automatically notifies a human via Discord/Slack webhook, so no failure silently sits unresolved.
 
 ## Quick Start
 

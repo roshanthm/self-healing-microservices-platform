@@ -4,10 +4,12 @@ import asyncio
 import asyncpg
 import redis.asyncio as redis
 import docker
+import aiohttp
 from schemas import DiagnosisResult, ActionEnum
 
 DB_URL = os.getenv("DATABASE_URL")
 REDIS_URL = os.getenv("REDIS_URL")
+DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL")
 
 async def setup_incidents_table():
     conn = await asyncpg.connect(DB_URL)
@@ -38,6 +40,43 @@ async def record_incident(service: str, event_msg: str, runbook_chunk: str, root
     ''', service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, ttr, post_mortem, resolved_at)
     await conn.close()
 
+async def notify_discord(service: str, root_cause: str, attempts: int):
+    if not DISCORD_WEBHOOK_URL:
+        return
+        
+    # Rate limit notifications to once per 10 minutes per service to avoid spam
+    r = redis.from_url(REDIS_URL)
+    notified_key = f"notified:{service}"
+    already_notified = await r.get(notified_key)
+    if already_notified:
+        await r.close()
+        return
+    await r.setex(notified_key, 600, "1")
+    await r.close()
+    
+    embed = {
+        "title": "🚨 Escalation: Human Intervention Required",
+        "color": 16711680, # Red
+        "fields": [
+            {"name": "Service", "value": service, "inline": True},
+            {"name": "Auto-Remediation Attempts", "value": str(attempts), "inline": True},
+            {"name": "Root Cause", "value": root_cause, "inline": False},
+            {"name": "Action Required", "value": "The circuit breaker was triggered or remediation failed. Human intervention is required immediately.", "inline": False}
+        ]
+    }
+    
+    payload = {"embeds": [embed]}
+    
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5) as resp:
+                if resp.status >= 400:
+                    print(f"Discord webhook failed with status {resp.status}")
+                else:
+                    print("Discord escalation notification sent successfully.")
+    except Exception as e:
+        print(f"Failed to send Discord notification: {e}")
+
 async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runbook_chunk: str):
     service = diagnosis.target_service.value
     r = redis.from_url(REDIS_URL)
@@ -51,6 +90,10 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     if count >= 2:
         print(f"Circuit breaker triggered for {service} ({count} remediations in last 10m). Escalating.")
         from datetime import datetime
+        
+        # Fire and forget notification
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, count))
+        
         await record_incident(
             service=service,
             event_msg=event_msg,
@@ -88,7 +131,6 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
         await asyncio.sleep(2)
         
     # Poll /health
-    import aiohttp
     resolved = False
     for _ in range(15):
         await asyncio.sleep(2)
@@ -105,6 +147,9 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     
     status = "resolved" if resolved else "escalated_to_human"
     post_mortem = f"Auto-remediation applied {diagnosis.recommended_action}. Verification {'passed' if resolved else 'failed'}."
+    
+    if status == "escalated_to_human":
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, count + 1))
     
     from datetime import datetime
     resolved_time = datetime.now() if resolved else None

@@ -31,9 +31,13 @@ function App() {
     }
   };
 
+  const [demoStatus, setDemoStatus] = useState('');
+
   const simulateOutage = async (enable) => {
     try {
       await fetch(`http://localhost:8002/chaos/fail?enable=${enable}`, { method: 'POST' });
+      setDemoStatus(enable ? '⚠ Outage Activated! (DB Locked)' : '✅ Systems Restored');
+      setTimeout(() => setDemoStatus(''), 4000);
     } catch (e) {
       console.error(e);
     }
@@ -139,6 +143,11 @@ function App() {
           >
             Restore Systems
           </button>
+          {demoStatus && (
+            <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
+              {demoStatus}
+            </div>
+          )}
         </div>
       </div>
     </div>
