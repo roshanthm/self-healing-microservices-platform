@@ -41,9 +41,20 @@ def call_llm(prompt: str) -> str:
 
     # Real LLM call
     genai.configure(api_key=GEMINI_API_KEY)
-    model = genai.GenerativeModel('gemini-pro')
+    model = genai.GenerativeModel('gemini-3.6-flash')
     
-    # We ask the LLM to output valid JSON matching the schema
-    full_prompt = f"{prompt}\n\nIMPORTANT: Output ONLY valid JSON matching the DiagnosisResult schema, nothing else."
+    schema_example = '''
+    {
+      "root_cause": "Description of what is failing and why",
+      "confidence": 0.95,
+      "recommended_action": "restart_container",
+      "target_service": "payment-service"
+    }
+    NOTE: 
+    - "confidence" must be a float.
+    - "recommended_action" MUST be one of: "restart_container", "clear_cache", "none".
+    - "target_service" MUST be one of: "payment-service", "order-service", "inventory-service".
+    '''
+    full_prompt = f"{prompt}\n\nIMPORTANT: Output ONLY valid JSON matching exactly this schema structure:\n{schema_example}"
     response = model.generate_content(full_prompt)
     return response.text

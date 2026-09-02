@@ -129,5 +129,13 @@ services:
     depends_on:
       - ai-agent
 
+  storefront:
+    build: ./storefront
+    container_name: sentinelops-storefront
+    ports:
+      - "3002:80"
+    depends_on:
+      - payment-service
+
 volumes:
   postgres_data:

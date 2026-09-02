@@ -1,66 +1,76 @@
 # SentinelOps
 
-SentinelOps is a demonstration of a self-healing microservices architecture driven by a safe, bounded LLM agent. It pairs standard observability with an autonomous agent that detects anomalies, correlates logs with runbooks via RAG, and safely executes predefined remediation actions.
+SentinelOps is a self-healing microservices platform built to detect, diagnose, and resolve production incidents autonomously. Using a combination of real-time monitoring and an AI agent, it identifies failing services and executes bounded, safe remediations without human intervention, significantly reducing mean time to recovery (MTTR).
 
 ## Architecture
 
 ```text
-┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
-│  Order Service  │       │ Payment Service │       │Inventory Service│
-└───────┬─────────┘       └───────┬─────────┘       └───────┬─────────┘
-        │                         │                         │
-        └─────────────┬───────────┴─────────────┬───────────┘
-                      ▼                         ▼
-               ┌────────────┐             ┌────────────┐
-               │ Prometheus │             │  RabbitMQ  │
-               └──────┬─────┘             └─────┬──────┘
-                      │                         │
-                      ▼                         ▼
-               ┌───────────────────────────────────────┐
-               │             AI Agent                  │
-               │  (LLM + RAG + Bounded Action Space)   │
-               └──────────────────┬────────────────────┘
-                                  │
-                                  ▼
-                        ┌──────────────────┐
-                        │ Live Dashboard   │
-                        └──────────────────┘
++--------------+       Events       +-----------+
+|              | -----------------> |           |
+| Microservices|                    | RabbitMQ  |
+|              | <----------------- |           |
++--------------+     Remediate      +-----------+
+      |                                   |
+      | Metrics/Logs                      | Consume
+      v                                   v
++--------------+                    +-----------+
+|              |                    |           |
+|  Postgres /  |                    | AI Agent  |
+|    Redis     |                    |           |
+|              |                    +-----------+
++--------------+                          |
+      |                                   | Status/Logs
+      | Data                              |
+      v                                   v
++-----------------------------------------------+
+|                                               |
+|                  Dashboard                    |
+|                                               |
++-----------------------------------------------+
 ```
 
 ## Safety Mechanisms
 
-To prevent the LLM from taking destructive actions, SentinelOps employs several safety constraints:
-1. **Bounded Action Space**: The LLM cannot execute arbitrary shell commands. It can only select from a hard-coded `Enum` of allowed actions (e.g., `RESTART_SERVICE`, `CLEAR_CACHE`).
-2. **Circuit Breaker**: The agent will not endlessly loop on the same incident.
-3. **Structured Outputs**: The agent's output is forced into a strict Pydantic schema before execution, ensuring predictable behavior.
+This is the most critical part of SentinelOps. AI interventions are strictly bounded to prevent catastrophic cascading failures or unpredictable behavior in production environments.
+
+* **Bounded Action Space**: The AI agent cannot execute arbitrary code or shell commands. It is restricted to a predefined list of `enum-only` actions (e.g., `RestartService`, `ClearCache`, `KillDatabaseLock`).
+* **Circuit Breaker**: To prevent remediation loops, the system implements a strict rate limit. It allows a maximum of **2 auto-remediations per 10 minutes**. If a service continues to fail after reaching this limit, the AI agent stops acting and escalates the issue to a human operator.
 
 ## Quick Start
 
-You can bring up the entire stack with a single command.
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/your-username/sentinelops.git
+   cd sentinelops
+   ```
 
-```bash
-# Start all services, databases, the AI agent, and the dashboard
-make up
+2. **Configure Environment**
+   ```bash
+   cp .env.example .env
+   # Edit .env and add your GEMINI_API_KEY
+   ```
 
-# View the dashboard
-# Open http://localhost:3001 in your browser
+3. **Start the Platform**
+   ```bash
+   make up
+   ```
 
-# Inject chaos to trigger a self-healing event
-make chaos-db-lock
-make chaos-memory-leak
-make chaos-service-drop
+4. **Trigger a Chaos Event**
+   Test the self-healing in action by introducing a simulated failure:
+   ```bash
+   make chaos-db-lock
+   ```
 
-# View live logs
-make logs
+5. **Access the Interfaces**
+   Open your browser to explore the platform:
+   - **Customer Storefront:** **[http://localhost:3002](http://localhost:3002)** (Shop, checkout, and trigger simulated outages)
+   - **Ops Dashboard:** **[http://localhost:3001](http://localhost:3001)** (Watch the AI detect, diagnose, and resolve the issues live)
 
-# Stop everything
-make down
-```
+## Tech Stack
 
-## How It Works
-
-1. **Chaos Injection**: Calling one of the chaos targets toggles failure modes in the microservices (e.g., memory leak simulation, database lock).
-2. **Detection**: The microservice begins emitting failure events to RabbitMQ.
-3. **Diagnosis**: The `ai-agent` consumes the event, retrieves relevant runbook documentation via a local pgvector database (RAG), and prompts the LLM.
-4. **Remediation**: The LLM determines the root cause and selects a valid remediation action (like restarting the affected container).
-5. **Observation**: Watch the live dashboard update in real-time as the incident transitions from "escalated" to "resolved", complete with the agent's reasoning trace and an auto-generated post-mortem.
+* **Frontend**: React, Vite, Tailwind CSS
+* **Backend Services**: Python, FastAPI
+* **Message Broker**: RabbitMQ
+* **Database / Cache**: PostgreSQL, Redis
+* **AI Agent**: Gemini API
+* **Infrastructure**: Docker, Docker Compose
