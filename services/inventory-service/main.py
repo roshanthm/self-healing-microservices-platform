@@ -7,7 +7,17 @@ import asyncpg
 import redis.asyncio as redis
 import aio_pika
 
+from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(title="Inventory Service")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 Instrumentator().instrument(app).expose(app)
 
@@ -17,6 +27,7 @@ RMQ_URL = os.getenv("RABBITMQ_URL")
 
 failure_mode = False
 rmq_exchange = None
+stock_data = {1: 12, 2: 5, 3: 100}
 
 @app.middleware("http")
 async def chaos_middleware(request: Request, call_next):
@@ -67,3 +78,16 @@ async def toggle_failure(enable: bool = True):
     global failure_mode
     failure_mode = enable
     return {"failure_mode": failure_mode}
+
+@app.get("/stock")
+async def get_stock():
+    return stock_data
+
+@app.post("/stock/decrement")
+async def decrement_stock(data: dict):
+    # data: {"items": [1, 2, 1, 3]} -> IDs of items
+    items = data.get("items", [])
+    for item_id in items:
+        if item_id in stock_data and stock_data[item_id] > 0:
+            stock_data[item_id] -= 1
+    return stock_data

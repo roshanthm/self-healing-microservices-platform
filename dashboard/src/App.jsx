@@ -9,6 +9,9 @@ function App() {
   const [selectedIncidentId, setSelectedIncidentId] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [confirmText, setConfirmText] = useState('');
+  const [ack1, setAck1] = useState(false);
+  const [ack2, setAck2] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
 
   const selectedIncident = incidents.find(i => i.id === selectedIncidentId);
 
@@ -118,7 +121,7 @@ function App() {
                 {incidents.map(inc => (
                   <div 
                     key={inc.id}
-                    onClick={() => { setSelectedIncidentId(inc.id); setPendingAction(null); setConfirmText(''); }}
+                    onClick={() => { setSelectedIncidentId(inc.id); setPendingAction(null); setConfirmText(''); setAck1(false); setAck2(false); }}
                     className={`p-4 transition-all cursor-pointer border-b border-slate-800/30 group
                       ${selectedIncident?.id === inc.id ? 'bg-slate-900/50 rounded-lg shadow-sm border-b-transparent' : 'hover:bg-slate-900/30 rounded-lg'}
                       ${inc.status === 'escalated_to_human' ? 'border-l-rose-500 border-l-4' : ''}
@@ -248,40 +251,119 @@ function App() {
                           )}
                         </div>
                       </div>
-                      <div className="font-mono text-emerald-400 text-base">
-                        &gt; {selectedIncident.action_taken}
-                      </div>
+                      {selectedIncident.status === 'pending_approval' ? (
+                        <div className="font-mono text-emerald-400 text-base mb-4">
+                          &gt; {selectedIncident.action_taken}
+                        </div>
+                      ) : (
+                        <div className="font-mono text-sm bg-slate-900/50 p-5 rounded-lg border border-slate-800 space-y-3 mb-4 shadow-inner">
+                          <div className="flex gap-4">
+                            <span className="text-slate-500 w-32 uppercase tracking-wider text-xs font-semibold">Action:</span>
+                            <span className="text-emerald-400 font-bold">{selectedIncident.action_taken}</span>
+                          </div>
+                          <div className="flex gap-4">
+                            <span className="text-slate-500 w-32 uppercase tracking-wider text-xs font-semibold">Service:</span>
+                            <span className="text-slate-300">{selectedIncident.service}</span>
+                          </div>
+                          {selectedIncident.expected_effect && (
+                            <div className="flex gap-4">
+                              <span className="text-slate-500 w-32 uppercase tracking-wider text-xs font-semibold">Expected Effect:</span>
+                              <span className="text-slate-300">{selectedIncident.expected_effect}</span>
+                            </div>
+                          )}
+                          {selectedIncident.resolved_at && (
+                            <div className="flex gap-4">
+                              <span className="text-slate-500 w-32 uppercase tracking-wider text-xs font-semibold">Executed At:</span>
+                              <span className="text-slate-400">{new Date(selectedIncident.resolved_at).toLocaleString()}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {pendingAction && selectedIncident.status === 'pending_approval' && (
-                        <div className="mt-6 p-5 bg-slate-950/80 rounded border border-slate-700 shadow-inner">
-                          <h4 className={`font-bold mb-2 ${pendingAction === 'approve' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {pendingAction === 'approve' ? 'Confirm Execution' : 'Confirm Rejection'}
+                        <div className="mt-6 p-6 bg-slate-950/90 rounded-xl border border-slate-700 shadow-2xl">
+                          <h4 className={`font-bold mb-4 font-heading text-lg flex items-center gap-2 ${pendingAction === 'approve' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {pendingAction === 'approve' ? 'Review & Approve Change' : 'Confirm Rejection'}
                           </h4>
-                          <p className="text-sm text-slate-400 mb-4 leading-relaxed">
-                            {pendingAction === 'approve' 
-                              ? `This will execute ${selectedIncident.action_taken} on ${selectedIncident.service}. This action is irreversible in this session.` 
-                              : `You are overriding the AI's recommendation to ${selectedIncident.action_taken} for ${selectedIncident.root_cause}.`}
-                          </p>
-                          <input 
-                            type="text" 
-                            className="bg-slate-900 border border-slate-700 p-3 rounded w-full text-white mb-4 outline-none focus:border-slate-500 font-mono tracking-wider" 
-                            placeholder={`Type ${pendingAction === 'approve' ? 'CONFIRM' : 'REJECT'} to proceed`}
-                            value={confirmText}
-                            onChange={(e) => setConfirmText(e.target.value)}
-                          />
-                          <div className="flex gap-3">
+                          
+                          {pendingAction === 'approve' ? (
+                            <>
+                              <div className="bg-slate-900 p-5 rounded-lg border border-slate-800 mb-6 font-mono text-sm space-y-3 text-slate-300">
+                                <div className="border-b border-slate-800 pb-3 mb-3 font-bold text-slate-100 uppercase tracking-wider text-xs flex items-center gap-2">
+                                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> Proposed Change
+                                </div>
+                                <div className="grid grid-cols-[140px_1fr] gap-y-3 gap-x-4">
+                                  <div className="text-slate-500 uppercase text-xs font-semibold">Service:</div>
+                                  <div className="text-emerald-400 font-semibold">{selectedIncident.service}</div>
+                                  
+                                  <div className="text-slate-500 uppercase text-xs font-semibold">Action:</div>
+                                  <div className="text-slate-100">{selectedIncident.action_taken}</div>
+                                  
+                                  <div className="text-slate-500 uppercase text-xs font-semibold">Expected Effect:</div>
+                                  <div className="text-slate-300">{selectedIncident.expected_effect || 'N/A'}</div>
+                                  
+                                  <div className="text-slate-500 uppercase text-xs font-semibold">Risk Note:</div>
+                                  <div className="text-amber-400">{selectedIncident.risk_note || 'N/A'}</div>
+                                  
+                                  <div className="text-slate-500 uppercase text-xs font-semibold">Reversible:</div>
+                                  <div className={selectedIncident.reversible ? 'text-emerald-400' : 'text-rose-400'}>
+                                    {selectedIncident.reversible ? 'Yes' : 'No (cache will need to warm up again)'}
+                                  </div>
+                                </div>
+                              </div>
+                              
+                              <div className="space-y-4 mb-8 pl-1">
+                                <label className="flex items-start gap-3 text-sm cursor-pointer hover:text-white transition-colors group">
+                                  <div className="pt-1">
+                                    <input type="checkbox" className="w-4 h-4 accent-emerald-500" checked={ack1} onChange={e => setAck1(e.target.checked)} />
+                                  </div>
+                                  <span className="text-slate-300 group-hover:text-slate-100">
+                                    I understand this will <strong className="text-emerald-400">{selectedIncident.action_taken}</strong> on <strong className="text-emerald-400">{selectedIncident.service}</strong>
+                                  </span>
+                                </label>
+                                <label className="flex items-start gap-3 text-sm cursor-pointer hover:text-white transition-colors group">
+                                  <div className="pt-1">
+                                    <input type="checkbox" className="w-4 h-4 accent-emerald-500" checked={ack2} onChange={e => setAck2(e.target.checked)} />
+                                  </div>
+                                  <span className="text-slate-300 group-hover:text-slate-100">
+                                    I acknowledge this action <strong className={selectedIncident.reversible ? 'text-emerald-400' : 'text-rose-400'}>
+                                      {selectedIncident.reversible ? 'can be undone' : 'cannot be undone this session'}
+                                    </strong>
+                                  </span>
+                                </label>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="mb-6">
+                              <p className="text-sm text-slate-400 mb-4 leading-relaxed">
+                                You are overriding the AI's recommendation to <strong className="text-rose-400">{selectedIncident.action_taken}</strong> for <strong className="text-slate-300">{selectedIncident.root_cause}</strong>.
+                              </p>
+                              <textarea 
+                                className="bg-slate-900 border border-slate-700 p-3 rounded-lg w-full text-white min-h-[100px] outline-none focus:border-slate-500 font-sans text-sm resize-none" 
+                                placeholder="Reason for rejection..."
+                                value={rejectReason}
+                                onChange={(e) => setRejectReason(e.target.value)}
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex gap-4 pt-4 border-t border-slate-800/50">
                             <button 
-                              disabled={confirmText !== (pendingAction === 'approve' ? 'CONFIRM' : 'REJECT')}
+                              disabled={pendingAction === 'approve' ? !(ack1 && ack2) : rejectReason.trim().length === 0}
                               onClick={() => executePendingAction(selectedIncident.id)}
-                              className={`px-6 py-2 rounded font-bold transition-colors ${
-                                confirmText !== (pendingAction === 'approve' ? 'CONFIRM' : 'REJECT')
-                                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                                  : pendingAction === 'approve' ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-500/20'
+                              className={`px-8 py-2.5 rounded font-bold transition-all shadow-lg ${
+                                (pendingAction === 'approve' ? !(ack1 && ack2) : rejectReason.trim().length === 0)
+                                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed shadow-none'
+                                  : pendingAction === 'approve' 
+                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20' 
+                                    : 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-500/20'
                               }`}
                             >
-                              Execute
+                              {pendingAction === 'approve' ? 'Execute Change' : 'Reject Change'}
                             </button>
-                            <button onClick={() => { setPendingAction(null); setConfirmText(''); }} className="px-6 py-2 rounded text-slate-400 hover:text-white transition-colors border border-slate-700">Cancel</button>
+                            <button onClick={() => { setPendingAction(null); setAck1(false); setAck2(false); setRejectReason(''); }} className="px-6 py-2.5 rounded font-medium text-slate-400 hover:text-white transition-colors border border-slate-700 hover:bg-slate-800">
+                              Cancel
+                            </button>
                           </div>
                         </div>
                       )}

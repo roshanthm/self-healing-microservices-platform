@@ -16,3 +16,6 @@ class DiagnosisResult(BaseModel):
     confidence: float = Field(description="Confidence level of the diagnosis (0.0 to 1.0)")
     recommended_action: ActionEnum = Field(description="The pre-validated action to take")
     target_service: ServiceEnum = Field(description="The service to apply the action to")
+    expected_effect: str = Field(description="One sentence describing the expected effect of the action")
+    risk_note: str = Field(description="One sentence describing the potential risk or downside")
+    reversible: bool = Field(description="Whether the action can be easily reversed")

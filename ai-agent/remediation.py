@@ -24,6 +24,9 @@ async def setup_incidents_table():
             confidence FLOAT,
             action_taken VARCHAR(255),
             status VARCHAR(50),
+            expected_effect TEXT,
+            risk_note TEXT,
+            reversible BOOLEAN,
             time_to_resolution_seconds INT,
             post_mortem TEXT,
             resolved_at TIMESTAMP,
@@ -32,12 +35,12 @@ async def setup_incidents_table():
     ''')
     await conn.close()
 
-async def record_incident(service: str, event_msg: str, runbook_chunk: str, root_cause: str, confidence: float, action_taken: str, status: str, ttr: int, post_mortem: str, resolved_at: str = None):
+async def record_incident(service: str, event_msg: str, runbook_chunk: str, root_cause: str, confidence: float, action_taken: str, status: str, ttr: int, post_mortem: str, resolved_at: str = None, expected_effect: str = None, risk_note: str = None, reversible: bool = None):
     conn = await asyncpg.connect(DB_URL)
     await conn.execute('''
-        INSERT INTO incidents (service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, time_to_resolution_seconds, post_mortem, resolved_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-    ''', service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, ttr, post_mortem, resolved_at)
+        INSERT INTO incidents (service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, expected_effect, risk_note, reversible, time_to_resolution_seconds, post_mortem, resolved_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    ''', service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, expected_effect, risk_note, reversible, ttr, post_mortem, resolved_at)
     await conn.close()
 
 async def notify_discord(service: str, root_cause: str, attempts: int = None, status: str = "escalated", action: str = None):
@@ -149,7 +152,10 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
             status="pending_approval",
             ttr=0,
             post_mortem="Awaiting human approval for high-risk action.",
-            resolved_at=None
+            resolved_at=None,
+            expected_effect=diagnosis.expected_effect,
+            risk_note=diagnosis.risk_note,
+            reversible=diagnosis.reversible
         )
         asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="pending_approval", action=action))
         return
@@ -221,6 +227,9 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
         status=status,
         ttr=ttr,
         post_mortem=post_mortem,
-        resolved_at=resolved_time
+        resolved_at=resolved_time,
+        expected_effect=diagnosis.expected_effect,
+        risk_note=diagnosis.risk_note,
+        reversible=diagnosis.reversible
     )
     print(f"Incident for {service} {status} in {ttr}s.")

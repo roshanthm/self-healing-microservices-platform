@@ -8,7 +8,17 @@ import redis.asyncio as redis
 import aio_pika
 import json
 
+from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(title="Order Service")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 Instrumentator().instrument(app).expose(app)
 
@@ -18,13 +28,15 @@ RMQ_URL = os.getenv("RABBITMQ_URL")
 
 failure_mode = False
 rmq_exchange = None
+orders_list = []
+order_counter = 1000
 
 @app.middleware("http")
 async def chaos_middleware(request: Request, call_next):
     if failure_mode and request.url.path not in ["/metrics", "/chaos/fail"]:
         await asyncio.sleep(1)
         if rmq_exchange:
-            msg = json.dumps({"service": "order-service", "msg": "order-service degraded performance due to cache saturation"}).encode()
+            msg = json.dumps({"service": "order-service", "msg": "order-service database write timeout causing 500 errors"}).encode()
             await rmq_exchange.publish(aio_pika.Message(body=msg), routing_key="order.failed")
         return JSONResponse(status_code=500, content={"error": "Chaos injected failure in order-service"})
     response = await call_next(request)
@@ -74,3 +86,22 @@ async def toggle_failure(enable: bool = True):
 @app.get("/order")
 async def dummy_order():
     return {"status": "order placed"}
+
+@app.get("/orders")
+async def get_orders():
+    # Return reverse chronological
+    return sorted(orders_list, key=lambda x: x["id"], reverse=True)
+
+@app.post("/orders")
+async def create_order(data: dict):
+    global order_counter
+    import time
+    order_counter += 1
+    new_order = {
+        "id": order_counter,
+        "items": len(data.get("items", [])),
+        "total": data.get("total", 0),
+        "timestamp": int(time.time() * 1000)
+    }
+    orders_list.append(new_order)
+    return new_order
