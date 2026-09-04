@@ -6,7 +6,11 @@ const API_BASE = 'http://localhost:8000/api';
 function App() {
   const [incidents, setIncidents] = useState([]);
   const [health, setHealth] = useState({});
-  const [selectedIncident, setSelectedIncident] = useState(null);
+  const [selectedIncidentId, setSelectedIncidentId] = useState(null);
+  const [pendingAction, setPendingAction] = useState(null);
+  const [confirmText, setConfirmText] = useState('');
+
+  const selectedIncident = incidents.find(i => i.id === selectedIncidentId);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -19,10 +23,6 @@ function App() {
         if (incidentsRes.ok) {
           const data = await incidentsRes.json();
           setIncidents(data);
-          if (selectedIncident) {
-            const updated = data.find(i => i.id === selectedIncident.id);
-            if (updated) setSelectedIncident(updated);
-          }
         }
         
         if (healthRes.ok) {
@@ -36,12 +36,20 @@ function App() {
     fetchData();
     const interval = setInterval(fetchData, 2000);
     return () => clearInterval(interval);
-  }, [selectedIncident]);
+  }, []);
+
+  const executePendingAction = async (id) => {
+    const endpoint = pendingAction === 'approve' ? `/api/incidents/${id}/approve` : `/api/incidents/${id}/reject`;
+    await fetch(`http://localhost:8000${endpoint}`, { method: 'POST' });
+    setPendingAction(null);
+    setConfirmText('');
+  };
 
   const StatusDot = ({ status }) => {
     switch(status) {
       case 'resolved': return <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />;
       case 'escalated_to_human': return <div className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]" />;
+      case 'pending_approval': return <div className="w-2 h-2 rounded-full bg-fuchsia-500 shadow-[0_0_8px_rgba(217,70,239,0.5)] animate-pulse" />;
       default: return <div className="w-2 h-2 rounded-full bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)] animate-pulse" />;
     }
   };
@@ -110,13 +118,14 @@ function App() {
                 {incidents.map(inc => (
                   <div 
                     key={inc.id}
-                    onClick={() => setSelectedIncident(inc)}
+                    onClick={() => { setSelectedIncidentId(inc.id); setPendingAction(null); setConfirmText(''); }}
                     className={`p-4 transition-all cursor-pointer border-b border-slate-800/30 group
                       ${selectedIncident?.id === inc.id ? 'bg-slate-900/50 rounded-lg shadow-sm border-b-transparent' : 'hover:bg-slate-900/30 rounded-lg'}
                       ${inc.status === 'escalated_to_human' ? 'border-l-rose-500 border-l-4' : ''}
                       ${inc.status === 'resolved' ? 'border-l-emerald-500 border-l-4' : ''}
                       ${inc.status === 'in_progress' ? 'border-l-amber-500 border-l-4' : ''}
-                      ${!['escalated_to_human', 'resolved', 'in_progress'].includes(inc.status) ? 'border-l-transparent border-l-4' : ''}
+                      ${inc.status === 'pending_approval' ? 'border-l-fuchsia-500 border-l-4' : ''}
+                      ${!['escalated_to_human', 'resolved', 'in_progress', 'pending_approval'].includes(inc.status) ? 'border-l-transparent border-l-4' : ''}
                     `}
                   >
                     <div className="flex justify-between items-center mb-2">
@@ -205,12 +214,77 @@ function App() {
 
                   {selectedIncident.action_taken && (
                     <div className="pt-8 border-t border-slate-800/50 mt-8">
-                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-widest mb-4 font-heading flex items-center gap-2">
-                        <Wrench className="w-4 h-4" /> Action Taken
-                      </h3>
+                      <div className="flex justify-between items-center mb-4">
+                        <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-widest font-heading flex items-center gap-2">
+                          <Wrench className="w-4 h-4" /> Action Taken
+                        </h3>
+                        <div className="flex gap-3">
+                          {selectedIncident.status === 'escalated_to_human' && (
+                            <button 
+                              onClick={async () => {
+                                await fetch('http://localhost:8002/chaos/fail?enable=false', {method: 'POST'});
+                                alert("System restored! In a real scenario, this would apply your manual fix.");
+                              }}
+                              className="bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded font-bold text-sm transition-colors shadow-lg shadow-rose-500/20"
+                            >
+                              Manual Override: Restore System
+                            </button>
+                          )}
+                          {selectedIncident.status === 'pending_approval' && !pendingAction && (
+                            <>
+                              <button 
+                                onClick={() => { setPendingAction('approve'); setConfirmText(''); }}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded font-bold text-sm transition-colors shadow-lg shadow-emerald-500/20"
+                              >
+                                Approve
+                              </button>
+                              <button 
+                                onClick={() => { setPendingAction('reject'); setConfirmText(''); }}
+                                className="bg-slate-700 hover:bg-rose-600 text-white px-4 py-2 rounded font-bold text-sm transition-colors shadow-lg shadow-slate-900/50"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
                       <div className="font-mono text-emerald-400 text-base">
                         &gt; {selectedIncident.action_taken}
                       </div>
+
+                      {pendingAction && selectedIncident.status === 'pending_approval' && (
+                        <div className="mt-6 p-5 bg-slate-950/80 rounded border border-slate-700 shadow-inner">
+                          <h4 className={`font-bold mb-2 ${pendingAction === 'approve' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {pendingAction === 'approve' ? 'Confirm Execution' : 'Confirm Rejection'}
+                          </h4>
+                          <p className="text-sm text-slate-400 mb-4 leading-relaxed">
+                            {pendingAction === 'approve' 
+                              ? `This will execute ${selectedIncident.action_taken} on ${selectedIncident.service}. This action is irreversible in this session.` 
+                              : `You are overriding the AI's recommendation to ${selectedIncident.action_taken} for ${selectedIncident.root_cause}.`}
+                          </p>
+                          <input 
+                            type="text" 
+                            className="bg-slate-900 border border-slate-700 p-3 rounded w-full text-white mb-4 outline-none focus:border-slate-500 font-mono tracking-wider" 
+                            placeholder={`Type ${pendingAction === 'approve' ? 'CONFIRM' : 'REJECT'} to proceed`}
+                            value={confirmText}
+                            onChange={(e) => setConfirmText(e.target.value)}
+                          />
+                          <div className="flex gap-3">
+                            <button 
+                              disabled={confirmText !== (pendingAction === 'approve' ? 'CONFIRM' : 'REJECT')}
+                              onClick={() => executePendingAction(selectedIncident.id)}
+                              className={`px-6 py-2 rounded font-bold transition-colors ${
+                                confirmText !== (pendingAction === 'approve' ? 'CONFIRM' : 'REJECT')
+                                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                  : pendingAction === 'approve' ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-500/20'
+                              }`}
+                            >
+                              Execute
+                            </button>
+                            <button onClick={() => { setPendingAction(null); setConfirmText(''); }} className="px-6 py-2 rounded text-slate-400 hover:text-white transition-colors border border-slate-700">Cancel</button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 

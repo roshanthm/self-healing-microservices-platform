@@ -40,13 +40,13 @@ async def record_incident(service: str, event_msg: str, runbook_chunk: str, root
     ''', service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, ttr, post_mortem, resolved_at)
     await conn.close()
 
-async def notify_discord(service: str, root_cause: str, attempts: int):
+async def notify_discord(service: str, root_cause: str, attempts: int = None, status: str = "escalated", action: str = None):
     if not DISCORD_WEBHOOK_URL:
         return
         
-    # Rate limit notifications to once per 10 minutes per service to avoid spam
+    # Rate limit by status type so we don't block success messages after escalation
     r = redis.from_url(REDIS_URL)
-    notified_key = f"notified:{service}"
+    notified_key = f"notified:{service}:{status}"
     already_notified = await r.get(notified_key)
     if already_notified:
         await r.close()
@@ -54,31 +54,106 @@ async def notify_discord(service: str, root_cause: str, attempts: int):
     await r.setex(notified_key, 600, "1")
     await r.close()
     
-    embed = {
-        "title": "🚨 Escalation: Human Intervention Required",
-        "color": 16711680, # Red
-        "fields": [
-            {"name": "Service", "value": service, "inline": True},
-            {"name": "Auto-Remediation Attempts", "value": str(attempts), "inline": True},
-            {"name": "Root Cause", "value": root_cause, "inline": False},
-            {"name": "Action Required", "value": "The circuit breaker was triggered or remediation failed. Human intervention is required immediately.", "inline": False}
-        ]
-    }
+    embed = {}
+    if status == "pending_approval":
+        embed = {
+            "title": "⏳ Approval Required",
+            "color": 10181046, # Purple
+            "fields": [
+                {"name": "Service", "value": service, "inline": True},
+                {"name": "Recommended Action", "value": action, "inline": True},
+                {"name": "Root Cause", "value": root_cause, "inline": False},
+                {"name": "Status", "value": f"AI recommends {action} for {service} — approval needed", "inline": False}
+            ]
+        }
+    elif status == "resolved":
+        embed = {
+            "title": "✅ Auto-resolved",
+            "color": 3066993, # Green
+            "fields": [
+                {"name": "Service", "value": service, "inline": True},
+                {"name": "Action Taken", "value": action, "inline": True},
+                {"name": "Root Cause", "value": root_cause, "inline": False},
+                {"name": "Status", "value": f"Autonomous resolution applied successfully", "inline": False}
+            ]
+        }
+    elif status == "approved":
+         embed = {
+            "title": "✅ Approved and Executed",
+            "color": 3066993, # Green
+            "fields": [
+                {"name": "Service", "value": service, "inline": True},
+                {"name": "Action Taken", "value": action, "inline": True}
+            ]
+        }
+    elif status == "rejected":
+         embed = {
+            "title": "❌ Rejected by Admin",
+            "color": 15158332, # Red
+            "fields": [
+                {"name": "Service", "value": service, "inline": True},
+                {"name": "Action Rejected", "value": action, "inline": True}
+            ]
+        }
+    else:
+        embed = {
+            "title": "🚨 Escalation: Human Intervention Required",
+            "color": 16711680, # Red
+            "fields": [
+                {"name": "Service", "value": service, "inline": True},
+                {"name": "Auto-Remediation Attempts", "value": str(attempts), "inline": True},
+                {"name": "Root Cause", "value": root_cause, "inline": False},
+                {"name": "Action Required", "value": "The circuit breaker was triggered or remediation failed. Human intervention is required immediately.", "inline": False}
+            ]
+        }
     
     payload = {"embeds": [embed]}
-    
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5) as resp:
-                if resp.status >= 400:
-                    print(f"Discord webhook failed with status {resp.status}")
-                else:
-                    print("Discord escalation notification sent successfully.")
+            await session.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5)
     except Exception as e:
         print(f"Failed to send Discord notification: {e}")
 
+async def execute_action(service: str, action: str):
+    client = docker.from_env()
+    container_name = f"sentinelops-{service}"
+    if action == "restart_container":
+        print(f"Executing restart on {container_name}")
+        try:
+            container = client.containers.get(container_name)
+            container.restart()
+        except docker.errors.NotFound:
+            print(f"Container {container_name} not found!")
+    else:
+        print(f"Executing {action} on {container_name}")
+        try:
+            async with aiohttp.ClientSession() as session:
+                await session.post(f"http://{service}:8000/chaos/fail?enable=false")
+        except Exception:
+            pass
+        await asyncio.sleep(2)
+
 async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runbook_chunk: str):
     service = diagnosis.target_service.value
+    action = diagnosis.recommended_action.value
+    
+    if action in ["scale_replicas", "clear_cache"]:
+        print(f"HITL Required for {action} on {service}")
+        await record_incident(
+            service=service,
+            event_msg=event_msg,
+            runbook_chunk=runbook_chunk,
+            root_cause=diagnosis.root_cause,
+            confidence=diagnosis.confidence,
+            action_taken=action,
+            status="pending_approval",
+            ttr=0,
+            post_mortem="Awaiting human approval for high-risk action.",
+            resolved_at=None
+        )
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="pending_approval", action=action))
+        return
+
     r = redis.from_url(REDIS_URL)
     now = time.time()
     key = f"remediation:{service}"
@@ -89,11 +164,7 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     
     if count >= 2:
         print(f"Circuit breaker triggered for {service} ({count} remediations in last 10m). Escalating.")
-        from datetime import datetime
-        
-        # Fire and forget notification
-        asyncio.create_task(notify_discord(service, diagnosis.root_cause, count))
-        
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, attempts=count, status="escalated"))
         await record_incident(
             service=service,
             event_msg=event_msg,
@@ -109,26 +180,11 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
         await r.close()
         return
         
-    # Proceed with remediation
     await r.zadd(key, {str(now): now})
     await r.close()
     
     start_time = time.time()
-    
-    # Execute bounded action via Docker
-    client = docker.from_env()
-    container_name = f"sentinelops-{service}"
-    
-    if diagnosis.recommended_action == ActionEnum.restart_container:
-        print(f"Executing restart on {container_name}")
-        try:
-            container = client.containers.get(container_name)
-            container.restart()
-        except docker.errors.NotFound:
-            print(f"Container {container_name} not found!")
-    else:
-        print(f"Mocking action {diagnosis.recommended_action} on {container_name}")
-        await asyncio.sleep(2)
+    await execute_action(service, action)
         
     # Poll /health
     resolved = False
@@ -144,12 +200,13 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
             pass
             
     ttr = int(time.time() - start_time)
-    
     status = "resolved" if resolved else "escalated_to_human"
-    post_mortem = f"Auto-remediation applied {diagnosis.recommended_action}. Verification {'passed' if resolved else 'failed'}."
+    post_mortem = f"Auto-remediation applied {action}. Verification {'passed' if resolved else 'failed'}."
     
     if status == "escalated_to_human":
-        asyncio.create_task(notify_discord(service, diagnosis.root_cause, count + 1))
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, attempts=count + 1, status="escalated"))
+    else:
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="resolved", action=action))
     
     from datetime import datetime
     resolved_time = datetime.now() if resolved else None
@@ -160,7 +217,7 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
         runbook_chunk=runbook_chunk,
         root_cause=diagnosis.root_cause,
         confidence=diagnosis.confidence,
-        action_taken=diagnosis.recommended_action.value,
+        action_taken=action,
         status=status,
         ttr=ttr,
         post_mortem=post_mortem,

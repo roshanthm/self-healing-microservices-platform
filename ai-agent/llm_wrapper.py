@@ -14,7 +14,15 @@ def call_llm(prompt: str) -> str:
     if not GEMINI_API_KEY:
         # Mock fallback for local verification
         print("WARN: No GEMINI_API_KEY provided. Using mock LLM response.")
-        if "payment-service" in prompt.lower():
+        if "cache memory exhausted" in prompt.lower():
+            mock_res = {
+                "root_cause": "payment-service cache memory exhausted causing slow DB queries.",
+                "confidence": 0.9,
+                "recommended_action": "clear_cache",
+                "target_service": "payment-service"
+            }
+            return json.dumps(mock_res)
+        elif "payment-service" in prompt.lower():
             mock_res = {
                 "root_cause": "payment-service error rate spikes with rising latency but CPU is normal due to a stuck DB connection pool.",
                 "confidence": 0.95,

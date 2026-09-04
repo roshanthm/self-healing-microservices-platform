@@ -26,15 +26,24 @@ REDIS_URL = os.getenv("REDIS_URL")
 RMQ_URL = os.getenv("RABBITMQ_URL")
 
 failure_mode = False
+chaos_type = "default"
 rmq_exchange = None
+
+last_alert_time = 0
 
 @app.middleware("http")
 async def chaos_middleware(request: Request, call_next):
+    global last_alert_time
     if failure_mode and request.url.path not in ["/metrics", "/chaos/fail"]:
         await asyncio.sleep(1) # Artificial latency
         if rmq_exchange:
-            msg = json.dumps({"service": "payment-service", "msg": "payment-service error rate spikes with rising latency but CPU is normal"}).encode()
-            await rmq_exchange.publish(aio_pika.Message(body=msg), routing_key="payment.failed")
+            import time
+            current_time = time.time()
+            if current_time - last_alert_time > 30:
+                msg_text = "payment-service cache memory exhausted causing slow DB queries" if chaos_type == "cache" else "payment-service error rate spikes with rising latency but CPU is normal"
+                msg = json.dumps({"service": "payment-service", "msg": msg_text}).encode()
+                await rmq_exchange.publish(aio_pika.Message(body=msg), routing_key="payment.failed")
+                last_alert_time = current_time
         return JSONResponse(status_code=500, content={"error": "Chaos injected failure"})
     response = await call_next(request)
     return response
@@ -73,10 +82,11 @@ async def health():
     return {"status": "ok", "service": "payment-service"}
 
 @app.post("/chaos/fail")
-async def toggle_failure(enable: bool = True):
-    global failure_mode
+async def toggle_failure(enable: bool = True, type: str = "default"):
+    global failure_mode, chaos_type
     failure_mode = enable
-    return {"failure_mode": failure_mode}
+    chaos_type = type
+    return {"failure_mode": failure_mode, "type": chaos_type}
 
 @app.get("/pay")
 async def dummy_pay():

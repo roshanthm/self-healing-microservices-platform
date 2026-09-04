@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ShoppingCart, Server, Database, Activity, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { ShoppingCart, Server, Database, Activity, AlertTriangle, ShieldCheck, Loader2, CheckCircle2 } from 'lucide-react';
 
 const products = [
   { id: 1, name: "Sentinel Pro Server", price: 1299.99, icon: Server },
@@ -9,11 +9,12 @@ const products = [
 
 function App() {
   const [cart, setCart] = useState([]);
-  const [status, setStatus] = useState('idle');
+  const [status, setStatus] = useState('idle'); // idle, processing, error, healing, healed, success
+  const [demoStatus, setDemoStatus] = useState('');
 
   const addToCart = (product) => {
     setCart([...cart, product]);
-    setStatus('idle');
+    if (status === 'success') setStatus('idle');
   };
 
   const total = cart.reduce((sum, item) => sum + item.price, 0);
@@ -28,15 +29,34 @@ function App() {
       setCart([]);
     } catch (e) {
       setStatus('error');
+      // Transition to healing state after 2 seconds to show AI taking over
+      setTimeout(() => setStatus('healing'), 2000);
     }
   };
 
-  const [demoStatus, setDemoStatus] = useState('');
+  // Auto-poll health when in 'healing' state
+  useEffect(() => {
+    let interval;
+    if (status === 'healing') {
+      interval = setInterval(async () => {
+        try {
+          const res = await fetch("http://localhost:8002/health");
+          if (res.ok) {
+            setStatus('healed');
+            clearInterval(interval);
+          }
+        } catch (e) {
+          // Still broken, keep polling
+        }
+      }, 2000);
+    }
+    return () => clearInterval(interval);
+  }, [status]);
 
-  const simulateOutage = async (enable) => {
+  const simulateOutage = async (enable, type = 'default') => {
     try {
-      await fetch(`http://localhost:8002/chaos/fail?enable=${enable}`, { method: 'POST' });
-      setDemoStatus(enable ? '⚠ Outage Activated! (DB Locked)' : '✅ Systems Restored');
+      await fetch(`http://localhost:8002/chaos/fail?enable=${enable}&type=${type}`, { method: 'POST' });
+      setDemoStatus(enable ? `⚠ Outage Activated! (${type === 'cache' ? 'Cache' : 'DB'} Locked)` : '✅ Systems Restored');
       setTimeout(() => setDemoStatus(''), 4000);
     } catch (e) {
       console.error(e);
@@ -106,42 +126,68 @@ function App() {
 
           <button 
             onClick={handleCheckout}
-            disabled={cart.length === 0 || status === 'processing'}
-            className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-3 rounded-lg font-bold transition-colors mb-4"
+            disabled={cart.length === 0 || ['processing', 'healing', 'error'].includes(status)}
+            className={`w-full py-3 rounded-lg font-bold transition-colors mb-4 text-white
+              ${status === 'healing' ? 'bg-amber-600 opacity-80' : 
+                status === 'healed' ? 'bg-emerald-600 hover:bg-emerald-700 animate-pulse' :
+                'bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50'}`}
           >
-            {status === 'processing' ? 'Processing...' : 'Checkout'}
+            {status === 'processing' ? 'Processing...' : 
+             status === 'healing' ? 'AI Auto-Healing...' :
+             status === 'healed' ? 'Retry Checkout' : 'Checkout'}
           </button>
 
           {status === 'success' && (
-            <div className="bg-emerald-900/50 text-emerald-400 p-3 rounded-lg text-center border border-emerald-800">
-              Order placed! Payment successful.
+            <div className="bg-emerald-900/50 text-emerald-400 p-3 rounded-lg text-center border border-emerald-800 flex items-center justify-center gap-2">
+              <CheckCircle2 className="w-5 h-5" /> Order placed successfully!
             </div>
           )}
           
           {status === 'error' && (
             <div className="bg-red-900/50 text-red-400 p-3 rounded-lg text-center border border-red-800 font-medium">
-              Payment failed. Please try again in a moment.
+              Payment failed. Database connection refused.
+            </div>
+          )}
+
+          {status === 'healing' && (
+            <div className="bg-amber-900/40 text-amber-400 p-4 rounded-lg text-sm border border-amber-800/50 flex flex-col items-center gap-3">
+              <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
+              <div className="text-center">
+                <p className="font-bold mb-1">SentinelOps AI Alerted</p>
+                <p className="opacity-80 text-xs">System sorting out issue automatically. Please wait...</p>
+              </div>
+            </div>
+          )}
+
+          {status === 'healed' && (
+            <div className="bg-emerald-900/40 text-emerald-400 p-4 rounded-lg text-sm border border-emerald-800/50 flex flex-col items-center gap-2">
+              <ShieldCheck className="w-6 h-6 text-emerald-500" />
+              <div className="text-center">
+                <p className="font-bold">System Automatically Resolved!</p>
+                <p className="opacity-80 text-xs">The AI agent has restored the database. You may now checkout.</p>
+              </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Admin Outage Toggle */}
-      <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm">
-        <div className="flex flex-col space-y-2">
+      {/* Admin Outage Toggle (Removed Restore button) */}
+      <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl">
+        <div className="flex flex-col space-y-2 min-w-[160px]">
           <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Demo Controls</span>
           <button 
-            onClick={() => simulateOutage(true)}
-            className="flex items-center px-4 py-2 bg-red-950 hover:bg-red-900 text-red-500 rounded text-sm border border-red-900/50 transition-colors"
+            onClick={() => simulateOutage(true, 'default')}
+            className="flex items-center justify-center px-4 py-2 bg-red-950 hover:bg-red-900 text-red-500 rounded text-sm border border-red-900/50 transition-colors"
           >
             <AlertTriangle className="w-4 h-4 mr-2" />
-            Simulate Outage
+            Simulate DB Outage
           </button>
           <button 
-            onClick={() => simulateOutage(false)}
-            className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-400 rounded text-sm transition-colors"
+            onClick={() => simulateOutage(true, 'cache')}
+            className="flex items-center justify-center px-4 py-2 bg-fuchsia-950 hover:bg-fuchsia-900 text-fuchsia-500 rounded text-sm border border-fuchsia-900/50 transition-colors"
           >
-            Restore Systems
+            <AlertTriangle className="w-4 h-4 mr-2" />
+            Simulate Cache Outage
           </button>
           {demoStatus && (
             <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
