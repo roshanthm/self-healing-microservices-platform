@@ -113,7 +113,8 @@ async def notify_discord(service: str, root_cause: str, attempts: int = None, st
     payload = {"embeds": [embed]}
     try:
         async with aiohttp.ClientSession() as session:
-            await session.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5)
+            resp = await session.post(DISCORD_WEBHOOK_URL, json=payload, timeout=5)
+            print(f'Discord POST: {resp.status}')
     except Exception as e:
         print(f"Failed to send Discord notification: {e}")
 

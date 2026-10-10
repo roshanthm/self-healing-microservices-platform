@@ -69,14 +69,17 @@ async def startup_event():
     await r.close()
     
     global rmq_exchange
-    for i in range(5):
+    for i in range(30):
         try:
+            print(f"Attempting RabbitMQ connection ({i+1}/30)...")
             connection = await aio_pika.connect_robust(RMQ_URL)
             channel = await connection.channel()
             rmq_exchange = await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+            print("Successfully connected to RabbitMQ.")
             break
         except Exception as e:
-            if i == 4:
+            print(f"RabbitMQ connection failed: {e}. Retrying in 2s...")
+            if i == 29:
                 raise e
             await asyncio.sleep(2)
 

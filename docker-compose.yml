@@ -2,6 +2,7 @@ version: '3.8'
 
 services:
   postgres:
+    restart: unless-stopped
     image: pgvector/pgvector:pg15
     container_name: sentinelops-postgres
     environment:
@@ -19,12 +20,14 @@ services:
       retries: 5
 
   redis:
+    restart: unless-stopped
     image: redis:7-alpine
     container_name: sentinelops-redis
     ports:
       - "6379:6379"
 
   rabbitmq:
+    restart: unless-stopped
     image: rabbitmq:3-management-alpine
     container_name: sentinelops-rabbitmq
     environment:
@@ -40,6 +43,7 @@ services:
       retries: 5
 
   order-service:
+    restart: unless-stopped
     build: ./services/order-service
     container_name: sentinelops-order-service
     ports:
@@ -55,6 +59,7 @@ services:
         condition: service_healthy
 
   payment-service:
+    restart: unless-stopped
     build: ./services/payment-service
     container_name: sentinelops-payment-service
     ports:
@@ -70,6 +75,7 @@ services:
         condition: service_healthy
 
   inventory-service:
+    restart: unless-stopped
     build: ./services/inventory-service
     container_name: sentinelops-inventory-service
     ports:
@@ -85,6 +91,7 @@ services:
         condition: service_healthy
 
   prometheus:
+    restart: unless-stopped
     image: prom/prometheus:latest
     container_name: sentinelops-prometheus
     volumes:
@@ -93,6 +100,7 @@ services:
       - "9090:9090"
 
   grafana:
+    restart: unless-stopped
     image: grafana/grafana:latest
     container_name: sentinelops-grafana
     ports:
@@ -101,6 +109,7 @@ services:
       - prometheus
 
   ai-agent:
+    restart: unless-stopped
     build: ./ai-agent
     container_name: sentinelops-ai-agent
     environment:
@@ -123,6 +132,7 @@ services:
         condition: service_healthy
 
   dashboard:
+    restart: unless-stopped
     build: ./dashboard
     container_name: sentinelops-dashboard
     ports:
@@ -131,6 +141,7 @@ services:
       - ai-agent
 
   storefront:
+    restart: unless-stopped
     build: ./storefront
     container_name: sentinelops-storefront
     ports:
