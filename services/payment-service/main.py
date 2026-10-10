@@ -73,9 +73,16 @@ async def startup_event():
     await r.close()
     
     global rmq_exchange
-    connection = await aio_pika.connect_robust(RMQ_URL)
-    channel = await connection.channel()
-    rmq_exchange = await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+    for i in range(5):
+        try:
+            connection = await aio_pika.connect_robust(RMQ_URL)
+            channel = await connection.channel()
+            rmq_exchange = await channel.declare_exchange('sentinelops_events', aio_pika.ExchangeType.TOPIC)
+            break
+        except Exception as e:
+            if i == 4:
+                raise e
+            await asyncio.sleep(2)
 
 @app.get("/health")
 async def health():
