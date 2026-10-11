@@ -40,7 +40,6 @@ last_alert_time = 0
 async def chaos_middleware(request: Request, call_next):
     global last_alert_time
     if failure_mode and request.url.path not in ["/metrics", "/chaos/fail", "/chaos/token"]:
-        await asyncio.sleep(1) # Artificial latency
         if rmq_exchange:
             import time
             current_time = time.time()
@@ -49,7 +48,18 @@ async def chaos_middleware(request: Request, call_next):
                 msg = json.dumps({"service": "payment-service", "msg": msg_text}).encode()
                 await rmq_exchange.publish(aio_pika.Message(body=msg), routing_key="payment.failed")
                 last_alert_time = current_time
-        return JSONResponse(status_code=500, content={"error": "Chaos injected failure"})
+        
+        if request.url.path == "/pay":
+            if chaos_type == "cache":
+                await asyncio.sleep(2)
+                return JSONResponse(status_code=503, content={"error": "cache_unavailable"})
+            else:
+                await asyncio.sleep(1)
+                return JSONResponse(status_code=500, content={"error": "db_connection_pool_exhausted"})
+        else:
+            await asyncio.sleep(1)
+            return JSONResponse(status_code=500, content={"error": "Chaos injected failure"})
+            
     response = await call_next(request)
     return response
 
