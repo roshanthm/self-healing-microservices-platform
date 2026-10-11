@@ -566,20 +566,22 @@ function App() {
 
   return (
     <>
-      <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[100] flex bg-gray-800/90 backdrop-blur border border-gray-700 p-1 rounded-full shadow-lg">
-        <button 
-          onClick={() => setView('store')}
-          className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${view === 'store' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'}`}
-        >
-          Store
-        </button>
-        <button 
-          onClick={() => setView('plans')}
-          className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${view === 'plans' ? 'bg-fuchsia-600 text-white' : 'text-gray-300 hover:text-white'}`}
-        >
-          Plans
-        </button>
-      </div>
+      {isClassic && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[100] flex bg-gray-800/90 backdrop-blur border border-gray-700 p-1 rounded-full shadow-lg">
+          <button 
+            onClick={() => setView('store')}
+            className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${view === 'store' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'}`}
+          >
+            Store
+          </button>
+          <button 
+            onClick={() => setView('plans')}
+            className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${view === 'plans' ? 'bg-fuchsia-600 text-white' : 'text-gray-300 hover:text-white'}`}
+          >
+            Plans
+          </button>
+        </div>
+      )}
 
       {view === 'store' ? (
         !isClassic ? (
@@ -590,6 +592,9 @@ function App() {
             stock={stock}
             cart={cart}
             setCart={setCart}
+            simulateOutage={simulateOutage}
+            demoStatus={demoStatus}
+            lastIncidentId={lastIncidentId}
           />
         ) : (
           <div className="min-h-screen bg-gray-900 text-gray-100 p-8 font-sans">
@@ -739,45 +744,6 @@ function App() {
         </div>
       )}
 
-      {!isLegacy && view === 'store' && (
-        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-[100]">
-          <div className="flex flex-col space-y-2 min-w-[160px]">
-            <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Demo Controls</span>
-            <button 
-              onClick={() => simulateOutage(true, 'default')}
-              className="flex items-center justify-center px-4 py-2 bg-red-950 hover:bg-red-900 text-red-500 rounded text-sm border border-red-900/50 transition-colors"
-            >
-              <AlertTriangle className="w-4 h-4 mr-2" />
-              Simulate DB Outage
-            </button>
-            {demoStatus && (
-              <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
-                {demoStatus}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {!isLegacy && view === 'plans' && (
-        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-50">
-          <div className="flex flex-col space-y-2 min-w-[160px]">
-            <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Plans Demo</span>
-            <button 
-              onClick={() => simulateOutage(true, 'cache')}
-              className="flex items-center justify-center px-4 py-2 bg-fuchsia-950 hover:bg-fuchsia-900 text-fuchsia-500 rounded text-sm border border-fuchsia-900/50 transition-colors"
-            >
-              <AlertTriangle className="w-4 h-4 mr-2" />
-              Simulate Cache Outage
-            </button>
-            {demoStatus && (
-              <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
-                {demoStatus}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </>
   );
 }

@@ -23,3 +23,5 @@ docker-volumes/
 *.njsproj
 *.sln
 *.swp
+*.bak
+*.navbak

@@ -178,6 +178,7 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     HEAL_MIN_SECONDS = int(os.getenv("HEAL_MIN_SECONDS", "10"))
     HEAL_DEADLINE_SECONDS = int(os.getenv("HEAL_DEADLINE_SECONDS", "15"))
     APPROVAL_MIN_SECONDS = int(os.getenv("APPROVAL_MIN_SECONDS", "15"))
+    BREAKER_MAX_REMEDIATIONS = int(os.getenv("BREAKER_MAX_REMEDIATIONS", "2"))
     
     import datetime
     created_at_dt = datetime.datetime.fromtimestamp(alert_received_at)
@@ -218,7 +219,7 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     await r.zremrangebyscore(key, 0, now - 600)
     count = await r.zcard(key)
     
-    if count >= 2:
+    if count >= BREAKER_MAX_REMEDIATIONS:
         print(f"Circuit breaker triggered for {service} ({count} remediations in last 10m). Escalating.")
         asyncio.create_task(notify_discord(service, diagnosis.root_cause, attempts=count, status="escalated", incident_id=str(alert_received_at)))
         await record_incident(
