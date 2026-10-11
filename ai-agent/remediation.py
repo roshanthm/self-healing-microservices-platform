@@ -95,7 +95,8 @@ async def notify_discord(service: str, root_cause: str, attempts: int = None, st
                 {"name": "Service", "value": service, "inline": True},
                 {"name": "Recommended Action", "value": action, "inline": True},
                 {"name": "Root Cause", "value": root_cause, "inline": False},
-                {"name": "Status", "value": f"AI recommends {action} for {service} — approval needed", "inline": False}
+                {"name": "Status", "value": f"AI recommends {action} for {service} — approval needed", "inline": False},
+                {"name": "Action Required", "value": "[Open Dashboard to Approve](http://localhost:3001)", "inline": False}
             ]
         }
     elif status == "resolved":

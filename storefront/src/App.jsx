@@ -273,11 +273,10 @@ function Card2() {
   )
 }
 
-function PlansPage() {
+function PlansPage({ lastIncidentId }) {
   const [status, setStatus] = useState('idle'); 
   const [subscribedPlan, setSubscribedPlan] = useState(null);
-  const [time, setTime] = useState(0);
-  const [incidentText, setIncidentText] = useState("");
+    const [incidentText, setIncidentText] = useState("");
 
   const startRef = useRef(0);
 
@@ -288,45 +287,43 @@ function PlansPage() {
   ];
 
   useEffect(() => {
-    let timer, poll;
+    let poll;
     if (status === 'waiting') {
-      timer = setInterval(() => {
-         const el = Math.floor((Date.now() - startRef.current) / 1000);
-         if (el >= 180) {
-            setStatus('timeout');
-            clearInterval(timer);
-            clearInterval(poll);
-         }
-         setTime(el);
-      }, 1000);
-
+      let approvalSeen = false;
       poll = setInterval(async () => {
+         let healthOk = false;
+         try {
+            const hRes = await fetch("http://localhost:8002/health");
+            healthOk = hRes.ok;
+         } catch(e) {}
+         
          try {
             const incRes = await fetch("http://localhost:8000/api/incidents");
             if (incRes.ok) {
                const data = await incRes.json();
-               if (data.length > 0) {
-                  const latest = data[0];
-                  const incTime = new Date(latest.created_at).getTime();
-                  if (incTime > startRef.current) { 
-                     setIncidentText(`Approval requested (${latest.status}) at ${Math.floor((Date.now() - startRef.current)/1000)}s`);
+               const inc = data.find(i => i.id > lastIncidentId && i.service === 'payment-service');
+               if (inc) {
+                  if (inc.status === 'pending_approval') {
+                     setIncidentText("Approval Required");
+                     approvalSeen = true;
+                  } else if (inc.status === 'resolved' && healthOk) {
+                     setStatus('recovered');
+                     clearInterval(poll);
+                  } else if (inc.status === 'rejected') {
+                     setStatus('rejected');
+                     clearInterval(poll);
                   }
                }
+            } else {
+               if (!healthOk && !approvalSeen) setIncidentText("Approval Required fallback");
             }
-         } catch(e) {}
-
-         try {
-            const hRes = await fetch("http://localhost:8002/health");
-            if (hRes.ok) {
-               setStatus('recovered');
-               clearInterval(poll);
-               clearInterval(timer);
-            }
-         } catch(e) {}
+         } catch(e) {
+            if (!healthOk && !approvalSeen) setIncidentText("Approval Required fallback");
+         }
       }, 1000);
     }
-    return () => { clearInterval(timer); clearInterval(poll); };
-  }, [status]);
+    return () => { clearInterval(poll); };
+  }, [status, lastIncidentId]);
 
   const handleSubscribe = async (planName) => {
     setSubscribedPlan(planName);
@@ -354,16 +351,42 @@ function PlansPage() {
        )}
 
        {status === 'waiting' && (
-         <div className="bg-fuchsia-900/40 text-fuchsia-400 p-6 rounded-xl border border-fuchsia-800/50 flex flex-col items-center gap-4">
-            <Loader2 className="w-8 h-8 animate-spin text-fuchsia-500" />
-            <div className="text-center space-y-2">
-              <p className="font-bold text-lg">Payment is paused. A recovery action is waiting for administrator approval.</p>
-              <p className="opacity-80">Approve on the dashboard</p>
-              <a href="http://localhost:3001" target="_blank" rel="noopener noreferrer" className="inline-flex items-center bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium mt-2">
-                 Open Dashboard to Approve
-              </a>
-              <p className="font-mono text-sm mt-4">Time elapsed: {time}s</p>
-              {incidentText && <p className="text-xs opacity-70 mt-1">{incidentText}</p>}
+         <div className="space-y-4">
+           <div className="bg-red-900/40 text-red-400 p-4 rounded-lg text-sm border border-red-800/50 flex items-center justify-center gap-2 font-medium">
+             <AlertTriangle className="w-5 h-5" /> Payment couldn't be processed. Please try again shortly.
+           </div>
+           
+           {incidentText && (
+             <div className="bg-fuchsia-900/40 text-fuchsia-400 p-6 rounded-xl border border-fuchsia-800/50 flex flex-col items-center gap-4">
+               <Loader2 className="w-8 h-8 animate-spin text-fuchsia-500" />
+               <div className="text-center space-y-2">
+                 <p className="font-bold text-lg">Approval Required</p>
+                 <div className="mt-2 flex flex-col items-center gap-2">
+                   <p className="opacity-80">Approve on the dashboard</p>
+                   <a href="http://localhost:3001" target="_blank" rel="noopener noreferrer" className="inline-flex items-center bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium mt-2">
+                      Open Dashboard to Approve
+                   </a>
+                 </div>
+               </div>
+             </div>
+           )}
+         </div>
+       )}
+       
+       {status === 'rejected' && (
+         <div className="bg-red-900/40 text-red-400 p-6 rounded-xl border border-red-800/50 flex flex-col items-center gap-3">
+            <AlertTriangle className="w-8 h-8 text-red-500" />
+            <div className="text-center">
+              <p className="font-bold text-lg">Recovery rejected by administrator</p>
+            </div>
+         </div>
+       )}
+       
+       {status === 'timeout' && (
+         <div className="bg-red-900/40 text-red-400 p-6 rounded-xl border border-red-800/50 flex flex-col items-center gap-3">
+            <AlertTriangle className="w-8 h-8 text-red-500" />
+            <div className="text-center">
+              <p className="font-bold text-lg">Needs administrator attention</p>
             </div>
          </div>
        )}
@@ -414,7 +437,8 @@ function App() {
   const isLegacy = window.location.search.includes('legacy=1');
 
   const [cart, setCart] = useState([]);
-  const [status, setStatus] = useState('idle'); 
+  const [status, setStatus] = useState('idle');
+  const [lastIncidentId, setLastIncidentId] = useState(0);
   const [demoStatus, setDemoStatus] = useState('');
   const [stock, setStock] = useState({});
 
@@ -472,22 +496,57 @@ function App() {
 
   useEffect(() => {
     let interval;
+    let startTime = Date.now();
     if (status === 'healing') {
       interval = setInterval(async () => {
+        if (Date.now() - startTime > 60000) {
+          setStatus('escalated');
+          clearInterval(interval);
+          return;
+        }
+        let healthOk = false;
         try {
           const res = await fetch("http://localhost:8002/health");
-          if (res.ok) {
-            setStatus('healed');
-            clearInterval(interval);
-          }
+          healthOk = res.ok;
         } catch (e) {}
-      }, 2000);
+        
+        try {
+          const iRes = await fetch("http://localhost:8000/api/incidents");
+          if (iRes.ok) {
+            const data = await iRes.json();
+            const inc = data.find(i => i.id > lastIncidentId && i.service === 'payment-service');
+            if (inc) {
+              if (inc.status === 'escalated_to_human') {
+                 setStatus('escalated');
+                 clearInterval(interval);
+              } else if (inc.status === 'resolved') {
+                 setStatus('healed');
+                 clearInterval(interval);
+              }
+            }
+          } else {
+            if (healthOk) { setStatus('healed'); clearInterval(interval); }
+          }
+        } catch(e) {
+          if (healthOk) { setStatus('healed'); clearInterval(interval); }
+        }
+      }, 1000);
     }
     return () => clearInterval(interval);
-  }, [status]);
+  }, [status, lastIncidentId]);
 
   const simulateOutage = async (enable, type = 'default') => {
     try {
+      if (enable) {
+        try {
+          const res = await fetch("http://localhost:8000/api/incidents");
+          if (res.ok) {
+             const data = await res.json();
+             if (data.length > 0) setLastIncidentId(data[0].id);
+             else setLastIncidentId(0);
+          }
+        } catch(e) {}
+      }
       await fetch(`http://localhost:8002/chaos/token`, { 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -583,7 +642,7 @@ function App() {
 
             <button 
               onClick={handleCheckout}
-              disabled={cart.length === 0 || ['processing', 'healing', 'error'].includes(status)}
+              disabled={cart.length === 0 || ['processing', 'healing', 'error', 'escalated'].includes(status)}
               className={`w-full py-3 rounded-lg font-bold transition-colors mb-4 text-white
                 ${status === 'healing' ? 'bg-amber-600 opacity-80' : 
                   status === 'healed' ? 'bg-emerald-600 hover:bg-emerald-700 animate-pulse' :
@@ -625,10 +684,20 @@ function App() {
                 </div>
               </div>
             )}
+
+            {status === 'escalated' && (
+              <div className="bg-red-900/40 text-red-400 p-4 rounded-lg text-sm border border-red-800/50 flex flex-col items-center gap-2">
+                <AlertTriangle className="w-6 h-6 text-red-500" />
+                <div className="text-center">
+                  <p className="font-bold">Needs human attention</p>
+                  <p className="opacity-80 text-xs">AI auto-healing could not resolve the issue.</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (
-        <PlansPage />
+        <PlansPage lastIncidentId={lastIncidentId} />
       )}
 
       {isLegacy && (
