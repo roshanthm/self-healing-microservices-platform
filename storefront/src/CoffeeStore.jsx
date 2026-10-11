@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Loader2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import './coffee.css';
 
@@ -387,7 +387,7 @@ export default function CoffeeStore({ status, handleCheckout, stock, cart, setCa
       <aside className="hidden lg:flex w-72 flex-shrink-0 flex-col py-10 px-8 z-20 sidebar-surface">
         <div className="flex items-center gap-3 mb-12">
           <div className="bg-brand-orange/10 p-2.5 rounded-xl"><CupIcon /></div>
-          <span className="text-2xl font-extrabold font-display tracking-tight">Purr'Coffee</span>
+          <span className="text-2xl font-extrabold font-display tracking-tight">Cafe</span>
         </div>
 
         <nav className="flex-1 space-y-1.5">
@@ -449,7 +449,7 @@ export default function CoffeeStore({ status, handleCheckout, stock, cart, setCa
         {/* mobile logo */}
         <div className="flex lg:hidden items-center gap-3 mb-6">
           <div className="bg-brand-orange/10 p-2 rounded-xl"><CupIcon /></div>
-          <span className="text-xl font-extrabold font-display tracking-tight">Purr'Coffee</span>
+          <span className="text-xl font-extrabold font-display tracking-tight">Cafe</span>
         </div>
 
         {/* header with search + cart */}
