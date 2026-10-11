@@ -1,31 +1,55 @@
-﻿import time, subprocess, requests
+﻿import requests, time, os, json
 
-def log(msg):
-    print(f"[{time.strftime('%X')}] {msg}")
+def run_test(name, chaos_type, expect_status, check_after):
+    print(f"\n--- {name} ---")
+    os.system("python reset.py")
+    os.system("docker exec sentinelops-postgres psql -U postgres -d sentinelops -c \"TRUNCATE TABLE incidents RESTART IDENTITY;\" > NUL 2>&1")
+    time.sleep(1)
+    
+    requests.post("http://localhost:8002/chaos/token", json={"enable": True, "type": chaos_type})
+    print(f"Chaos {chaos_type} started")
+    
+    start = time.time()
+    for _ in range(5):
+        try:
+            r = requests.get("http://localhost:8002/pay")
+            if r.status_code in [500, 503]:
+                print(f"Triggered {r.status_code} on /pay at {time.time()-start:.2f}s")
+                break
+        except:
+            pass
+        time.sleep(0.5)
 
-log("Resetting env...")
-import redis
-r = redis.Redis(host='localhost', port=6379, db=3)
-keys = r.keys('remediation:*') + r.keys('notified:*')
-if keys: r.delete(*keys)
-try: requests.post("http://localhost:8002/chaos/token", json={"enable": False, "type": "default"})
-except: pass
-subprocess.run(["docker", "exec", "sentinelops-postgres", "psql", "-U", "postgres", "-d", "sentinelops", "-c", "DELETE FROM incidents;"], check=True, capture_output=True)
-subprocess.run(["docker", "restart", "sentinelops-payment-service"], check=True, capture_output=True)
-time.sleep(5)
+    start = time.time()
+    while time.time() - start < 30:
+        try:
+            inc = requests.get("http://localhost:8000/api/incidents").json()
+            if inc:
+                st = inc[0]["status"]
+                print(f"Incident {inc[0]['id']} status {st} at {time.time()-start:.2f}s")
+                if st == expect_status:
+                    if check_after:
+                        # Wait a bit then check again (e.g. approve)
+                        break
+                    else:
+                        break
+        except Exception:
+            pass
+        time.sleep(1)
+    
+    if check_after and inc and inc[0]["status"] == "pending_approval":
+        time.sleep(1)
+        print("Approving...")
+        requests.post(f"http://localhost:8000/api/incidents/{inc[0]['id']}/approve")
+        start = time.time()
+        while time.time() - start < 15:
+            inc = requests.get("http://localhost:8000/api/incidents").json()
+            if inc and inc[0]["status"] == "resolved":
+                print(f"Incident {inc[0]['id']} resolved at {time.time()-start:.2f}s after approval")
+                break
+            time.sleep(1)
 
-log("Starting log tail...")
-p = subprocess.Popen(["docker", "logs", "-f", "sentinelops-ai-agent"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-
-log("Triggering cache outage...")
-requests.post("http://localhost:8002/chaos/token", json={"enable": True, "type": "cache"})
-
-t0 = time.time()
-while time.time() - t0 < 25:
-    try:
-        line = p.stdout.readline()
-        if line:
-            log(f"AGENT: {line.strip()}")
-    except Exception:
-        pass
-p.kill()
+run_test("DB Outage 1", "default", "resolved", False)
+run_test("DB Outage 2", "default", "resolved", False)
+run_test("DB Outage 3", "default", "resolved", False)
+run_test("Cache Outage", "cache", "pending_approval", True)

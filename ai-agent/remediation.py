@@ -1,4 +1,4 @@
-﻿import os
+import os
 import asyncio
 import aiohttp
 import json
@@ -63,18 +63,22 @@ async def record_incident(service: str, event_msg: str, runbook_chunk: str, root
     ''', service, event_msg, runbook_chunk, root_cause, confidence, action_taken, status, expected_effect, risk_note, reversible, ttr, post_mortem, resolved_at, created_at)
     await conn.close()
 
-async def notify_discord(service: str, root_cause: str, attempts: int = None, status: str = "escalated", action: str = None):
+async def notify_discord(service: str, root_cause: str, attempts: int = None, status: str = "escalated", action: str = None, incident_id: str = None):
     if not DISCORD_WEBHOOK_URL:
         return
         
-    # Rate limit by status type so we don't block success messages after escalation
+    # Rate limit by status type per incident
     r = redis.from_url(REDIS_URL)
-    notified_key = f"notified:{service}:{status}"
+    if incident_id:
+        notified_key = f"notified:{service}:{incident_id}:{status}"
+    else:
+        notified_key = f"notified:{service}:{status}"
+        
     already_notified = await r.get(notified_key)
     if already_notified:
         await r.close()
         return
-    await r.setex(notified_key, 600, "1")
+    await r.setex(notified_key, 60, "1")
     await r.close()
     
     embed = {}
@@ -203,7 +207,7 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
             reversible=diagnosis.reversible,
             created_at=created_at_dt
         )
-        asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="pending_approval", action=action))
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="pending_approval", action=action, incident_id=str(alert_received_at)))
         return
 
     r = redis.from_url(REDIS_URL)
@@ -216,7 +220,7 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     
     if count >= 2:
         print(f"Circuit breaker triggered for {service} ({count} remediations in last 10m). Escalating.")
-        asyncio.create_task(notify_discord(service, diagnosis.root_cause, attempts=count, status="escalated"))
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, attempts=count, status="escalated", incident_id=str(alert_received_at)))
         await record_incident(
             service=service,
             event_msg=event_msg,
@@ -300,8 +304,8 @@ async def execute_remediation(diagnosis: DiagnosisResult, event_msg: str, runboo
     
     if status == "escalated_to_human":
         rc_text = f"{diagnosis.root_cause} (service still unhealthy after {HEAL_DEADLINE_SECONDS}s)"
-        asyncio.create_task(notify_discord(service, rc_text, attempts=count + 1, status="escalated"))
+        asyncio.create_task(notify_discord(service, rc_text, attempts=count + 1, status="escalated", incident_id=str(alert_received_at)))
     else:
-        asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="resolved", action=action))
+        asyncio.create_task(notify_discord(service, diagnosis.root_cause, status="resolved", action=action, incident_id=str(alert_received_at)))
         
     print(f"Incident for {service} {status} in {ttr}s.")

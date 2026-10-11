@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { ShoppingCart, Server, Database, Activity, AlertTriangle, ShieldCheck, Loader2, CheckCircle2 } from 'lucide-react';
+import '@fontsource/fraunces';
+import '@fontsource/plus-jakarta-sans';
+import CoffeeStore from './CoffeeStore';
 
 const products = [
   { id: 1, name: "Sentinel Pro Server", price: 1299.99, icon: Server },
@@ -276,7 +279,7 @@ function Card2() {
 function PlansPage({ lastIncidentId }) {
   const [status, setStatus] = useState('idle'); 
   const [subscribedPlan, setSubscribedPlan] = useState(null);
-    const [incidentText, setIncidentText] = useState("");
+  const [incidentText, setIncidentText] = useState("");
 
   const startRef = useRef(0);
 
@@ -335,14 +338,13 @@ function PlansPage({ lastIncidentId }) {
     } catch(e) {
       startRef.current = Date.now();
       setStatus('waiting');
-      setTime(0);
       setIncidentText("");
     }
   };
 
   return (
-    <div className="flex flex-col gap-8 pb-20">
-       <h2 className="text-2xl font-bold text-fuchsia-400 mb-2">Upgrade your plan</h2>
+    <div className="flex flex-col gap-8 pb-20 p-8 min-h-screen bg-gray-900 text-gray-100">
+       <h2 className="text-2xl font-bold text-fuchsia-400 mb-2 mt-12">Upgrade your plan</h2>
        
        {status === 'success' && (
          <div className="bg-emerald-900/50 text-emerald-400 p-4 rounded-xl border border-emerald-800 flex items-center justify-center gap-2 font-bold text-lg">
@@ -434,6 +436,7 @@ function PlansPage({ lastIncidentId }) {
 
 function App() {
   const [view, setView] = useState('store');
+  const isClassic = window.location.search.includes('classic=1');
   const isLegacy = window.location.search.includes('legacy=1');
 
   const [cart, setCart] = useState([]);
@@ -461,8 +464,8 @@ function App() {
 
   const total = cart.reduce((sum, item) => sum + item.price, 0);
 
-  const handleCheckout = async () => {
-    if (cart.length === 0) return;
+  const handleCheckout = async (items = cart, t = total) => {
+    if (items.length === 0) return;
     setStatus('processing');
     try {
       const res = await fetch("http://localhost:8002/pay");
@@ -472,16 +475,18 @@ function App() {
         const orderRes = await fetch("http://localhost:8001/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: cart, total: total })
+          body: JSON.stringify({ items, total: t })
         });
 
-        const itemIds = cart.map(i => i.id);
-        const stockRes = await fetch("http://localhost:8003/stock/decrement", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item_ids: itemIds })
-        });
-        if (stockRes.ok) setStock(await stockRes.json());
+        const itemIds = items.map(i => i.id).filter(id => id != null);
+        if (itemIds.length > 0) {
+          const stockRes = await fetch("http://localhost:8003/stock/decrement", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ item_ids: itemIds })
+          });
+          if (stockRes.ok) setStock(await stockRes.json());
+        }
       } catch(e) {
         console.error("Order or stock update failed", e);
       }
@@ -560,142 +565,149 @@ function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-900 text-gray-100 p-8 font-sans">
-      <header className="flex flex-col md:flex-row justify-between items-center mb-12 border-b border-gray-800 pb-4 gap-4">
-        <div className="flex items-center space-x-3">
-          <ShieldCheck className="w-8 h-8 text-blue-500" />
-          <h1 className="text-2xl font-bold tracking-tight">Sentinel Store</h1>
-        </div>
-
-        <div className="flex bg-gray-800 rounded-lg p-1">
-          <button 
-            onClick={() => setView('store')}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${view === 'store' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
-          >
-            Store
-          </button>
-          <button 
-            onClick={() => setView('plans')}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${view === 'plans' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
-          >
-            Plans
-          </button>
-        </div>
-
-        <div className="flex items-center space-x-2 bg-gray-800 px-4 py-2 rounded-full">
-          <ShoppingCart className="w-5 h-5 text-gray-400" />
-          <span className="font-semibold">{cart.length} items</span>
-        </div>
-      </header>
+    <>
+      <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[100] flex bg-gray-800/90 backdrop-blur border border-gray-700 p-1 rounded-full shadow-lg">
+        <button 
+          onClick={() => setView('store')}
+          className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${view === 'store' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white'}`}
+        >
+          Store
+        </button>
+        <button 
+          onClick={() => setView('plans')}
+          className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${view === 'plans' ? 'bg-fuchsia-600 text-white' : 'text-gray-300 hover:text-white'}`}
+        >
+          Plans
+        </button>
+      </div>
 
       {view === 'store' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-6">
-            <h2 className="text-xl font-semibold mb-4">Available Products</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {products.map(p => (
-                <div key={p.id} className="bg-gray-800 p-6 rounded-xl border border-gray-700 hover:border-gray-600 transition-colors">
-                  <div className="flex justify-between items-start mb-4">
-                    <p.icon className="w-10 h-10 text-blue-400" />
-                    <div className="flex flex-col items-end">
-                      <span className="text-lg font-bold">${p.price}</span>
-                      <span className="text-xs font-medium text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full mt-1">In Stock: {stock[p.id] !== undefined ? stock[p.id] : '...'}</span>
+        !isClassic ? (
+          <CoffeeStore 
+            status={status}
+            setStatus={setStatus}
+            handleCheckout={handleCheckout}
+            stock={stock}
+            cart={cart}
+            setCart={setCart}
+          />
+        ) : (
+          <div className="min-h-screen bg-gray-900 text-gray-100 p-8 font-sans">
+            <header className="flex flex-col md:flex-row justify-between items-center mb-12 border-b border-gray-800 pb-4 gap-4 mt-8">
+              <div className="flex items-center space-x-3">
+                <ShieldCheck className="w-8 h-8 text-blue-500" />
+                <h1 className="text-2xl font-bold tracking-tight">Sentinel Store</h1>
+              </div>
+              <div className="flex items-center space-x-2 bg-gray-800 px-4 py-2 rounded-full">
+                <ShoppingCart className="w-5 h-5 text-gray-400" />
+                <span className="font-semibold">{cart.length} items</span>
+              </div>
+            </header>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              <div className="lg:col-span-2 space-y-6">
+                <h2 className="text-xl font-semibold mb-4">Available Products</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {products.map(p => (
+                    <div key={p.id} className="bg-gray-800 p-6 rounded-xl border border-gray-700 hover:border-gray-600 transition-colors">
+                      <div className="flex justify-between items-start mb-4">
+                        <p.icon className="w-10 h-10 text-blue-400" />
+                        <div className="flex flex-col items-end">
+                          <span className="text-lg font-bold">${p.price}</span>
+                          <span className="text-xs font-medium text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full mt-1">In Stock: {stock[p.id] !== undefined ? stock[p.id] : '...'}</span>
+                        </div>
+                      </div>
+                      <h3 className="text-lg font-medium mb-4">{p.name}</h3>
+                      <button 
+                        onClick={() => addToCart(p)}
+                        className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg font-medium transition-colors"
+                      >
+                        Add to Cart
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-gray-800 p-6 rounded-xl border border-gray-700 h-fit">
+                <h2 className="text-xl font-semibold mb-6 flex items-center">
+                  <ShoppingCart className="w-5 h-5 mr-2" />
+                  Your Cart
+                </h2>
+                
+                <div className="space-y-4 mb-6 min-h-[120px]">
+                  {cart.length === 0 ? (
+                    <p className="text-gray-500 text-center mt-8">Your cart is empty</p>
+                  ) : (
+                    cart.map((item, i) => (
+                      <div key={i} className="flex justify-between items-center text-sm bg-gray-900/50 p-3 rounded-lg">
+                        <span>{item.name}</span>
+                        <span className="text-gray-400">${item.price.toFixed(2)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                
+                <div className="border-t border-gray-700 pt-4 mb-6">
+                  <div className="flex justify-between items-center font-bold text-lg">
+                    <span>Total:</span>
+                    <span>${total.toFixed(2)}</span>
+                  </div>
+                </div>
+
+                <button 
+                  onClick={() => handleCheckout()}
+                  disabled={cart.length === 0 || ['processing', 'healing', 'error', 'escalated'].includes(status)}
+                  className={`w-full py-3 rounded-lg font-bold transition-colors mb-4 text-white
+                    ${status === 'healing' ? 'bg-amber-600 opacity-80' : 
+                      status === 'healed' ? 'bg-emerald-600 hover:bg-emerald-700 animate-pulse' :
+                      'bg-blue-600 hover:bg-blue-700 disabled:opacity-50'}`}
+                >
+                  {status === 'processing' ? 'Processing...' : 
+                  status === 'healing' ? 'AI Auto-Healing...' :
+                  status === 'healed' ? 'Retry Checkout' : 'Checkout'}
+                </button>
+
+                {status === 'success' && (
+                  <div className="bg-emerald-900/50 text-emerald-400 p-3 rounded-lg text-center border border-emerald-800 flex items-center justify-center gap-2">
+                    <CheckCircle2 className="w-5 h-5" /> Order placed successfully!
+                  </div>
+                )}
+                {status === 'error' && (
+                  <div className="bg-red-900/50 text-red-400 p-3 rounded-lg text-center border border-red-800 font-medium flex items-center justify-center gap-2">
+                    <AlertTriangle className="w-5 h-5" /> Payment failed.
+                  </div>
+                )}
+                {status === 'healing' && (
+                  <div className="bg-amber-900/40 text-amber-400 p-4 rounded-lg text-sm border border-amber-800/50 flex flex-col items-center gap-3">
+                    <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
+                    <div className="text-center">
+                      <p className="font-bold mb-1">SentinelOps AI Alerted</p>
+                      <p className="opacity-80 text-xs">System sorting out issue automatically. Please wait...</p>
                     </div>
                   </div>
-                  <h3 className="text-lg font-medium mb-4">{p.name}</h3>
-                  <button 
-                    onClick={() => addToCart(p)}
-                    className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg font-medium transition-colors"
-                  >
-                    Add to Cart
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-gray-800 p-6 rounded-xl border border-gray-700 h-fit">
-            <h2 className="text-xl font-semibold mb-6 flex items-center">
-              <ShoppingCart className="w-5 h-5 mr-2" />
-              Your Cart
-            </h2>
-            
-            <div className="space-y-4 mb-6 min-h-[120px]">
-              {cart.length === 0 ? (
-                <p className="text-gray-500 text-center mt-8">Your cart is empty</p>
-              ) : (
-                cart.map((item, i) => (
-                  <div key={i} className="flex justify-between items-center text-sm bg-gray-900/50 p-3 rounded-lg">
-                    <span>{item.name}</span>
-                    <span className="text-gray-400">${item.price.toFixed(2)}</span>
+                )}
+                {status === 'healed' && (
+                  <div className="bg-emerald-900/40 text-emerald-400 p-4 rounded-lg text-sm border border-emerald-800/50 flex flex-col items-center gap-2">
+                    <ShieldCheck className="w-6 h-6 text-emerald-500" />
+                    <div className="text-center">
+                      <p className="font-bold">System Automatically Resolved!</p>
+                      <p className="opacity-80 text-xs">The AI agent has restored the service. You may now checkout.</p>
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
-            
-            <div className="border-t border-gray-700 pt-4 mb-6">
-              <div className="flex justify-between items-center font-bold text-lg">
-                <span>Total:</span>
-                <span>${total.toFixed(2)}</span>
+                )}
+                {status === 'escalated' && (
+                  <div className="bg-red-900/40 text-red-400 p-4 rounded-lg text-sm border border-red-800/50 flex flex-col items-center gap-2">
+                    <AlertTriangle className="w-6 h-6 text-red-500" />
+                    <div className="text-center">
+                      <p className="font-bold">Needs human attention</p>
+                      <p className="opacity-80 text-xs">AI auto-healing could not resolve the issue.</p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
-
-            <button 
-              onClick={handleCheckout}
-              disabled={cart.length === 0 || ['processing', 'healing', 'error', 'escalated'].includes(status)}
-              className={`w-full py-3 rounded-lg font-bold transition-colors mb-4 text-white
-                ${status === 'healing' ? 'bg-amber-600 opacity-80' : 
-                  status === 'healed' ? 'bg-emerald-600 hover:bg-emerald-700 animate-pulse' :
-                  'bg-blue-600 hover:bg-blue-700 disabled:opacity-50'}`}
-            >
-              {status === 'processing' ? 'Processing...' : 
-               status === 'healing' ? 'AI Auto-Healing...' :
-               status === 'healed' ? 'Retry Checkout' : 'Checkout'}
-            </button>
-
-            {status === 'success' && (
-              <div className="bg-emerald-900/50 text-emerald-400 p-3 rounded-lg text-center border border-emerald-800 flex items-center justify-center gap-2">
-                <CheckCircle2 className="w-5 h-5" /> Order placed successfully!
-              </div>
-            )}
-            
-            {status === 'error' && (
-              <div className="bg-red-900/50 text-red-400 p-3 rounded-lg text-center border border-red-800 font-medium flex items-center justify-center gap-2">
-                <AlertTriangle className="w-5 h-5" /> Payment failed.
-              </div>
-            )}
-
-            {status === 'healing' && (
-              <div className="bg-amber-900/40 text-amber-400 p-4 rounded-lg text-sm border border-amber-800/50 flex flex-col items-center gap-3">
-                <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
-                <div className="text-center">
-                  <p className="font-bold mb-1">SentinelOps AI Alerted</p>
-                  <p className="opacity-80 text-xs">System sorting out issue automatically. Please wait...</p>
-                </div>
-              </div>
-            )}
-
-            {status === 'healed' && (
-              <div className="bg-emerald-900/40 text-emerald-400 p-4 rounded-lg text-sm border border-emerald-800/50 flex flex-col items-center gap-2">
-                <ShieldCheck className="w-6 h-6 text-emerald-500" />
-                <div className="text-center">
-                  <p className="font-bold">System Automatically Resolved!</p>
-                  <p className="opacity-80 text-xs">The AI agent has restored the service. You may now checkout.</p>
-                </div>
-              </div>
-            )}
-
-            {status === 'escalated' && (
-              <div className="bg-red-900/40 text-red-400 p-4 rounded-lg text-sm border border-red-800/50 flex flex-col items-center gap-2">
-                <AlertTriangle className="w-6 h-6 text-red-500" />
-                <div className="text-center">
-                  <p className="font-bold">Needs human attention</p>
-                  <p className="opacity-80 text-xs">AI auto-healing could not resolve the issue.</p>
-                </div>
-              </div>
-            )}
           </div>
-        </div>
+        )
       ) : (
         <PlansPage lastIncidentId={lastIncidentId} />
       )}
@@ -728,7 +740,7 @@ function App() {
       )}
 
       {!isLegacy && view === 'store' && (
-        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-50">
+        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-[100]">
           <div className="flex flex-col space-y-2 min-w-[160px]">
             <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Demo Controls</span>
             <button 
@@ -766,7 +778,7 @@ function App() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 

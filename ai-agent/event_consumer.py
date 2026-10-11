@@ -1,4 +1,4 @@
-﻿import os
+import os
 import asyncio
 import json
 import aio_pika
@@ -14,12 +14,6 @@ async def process_incident(service: str, msgs: list, alert_received_at: float):
     print(f"Processing debounced incident for {service}. Total alerts: {len(msgs)}")
     incident_msg = " | ".join(msgs)
     
-    try:
-        from remediation import notify_discord
-        asyncio.create_task(notify_discord(service, "Investigating...", status="detected"))
-    except Exception as e:
-        print(f"Failed to send detected notification: {e}")
-        
     try:
         diagnosis, context = await diagnose(incident_msg)
         print(f"Diagnosis completed: {diagnosis}")
@@ -40,7 +34,7 @@ async def process_incident(service: str, msgs: list, alert_received_at: float):
             post_mortem=err,
             created_at=created_at_dt
         )
-        await notify_discord(service, root_cause=err, attempts=1, status="escalated")
+        asyncio.create_task(notify_discord(service, root_cause=err, attempts=1, status="escalated", incident_id=str(alert_received_at)))
     finally:
         if service in debouncer:
             del debouncer[service]
@@ -77,7 +71,13 @@ async def start_consumer():
                         print(f"Received alert from {service}: {msg}")
                         
                         if service not in debouncer:
-                            debouncer[service] = {"msgs": [msg], "task": None, "alert_received_at": time.time()}
+                            alert_time = time.time()
+                            debouncer[service] = {"msgs": [msg], "task": None, "alert_received_at": alert_time}
+                            try:
+                                asyncio.create_task(notify_discord(service, "Investigating...", status="detected", incident_id=str(alert_time)))
+                            except Exception as e:
+                                print(f"Failed to send detected notification: {e}")
+                            
                             task = asyncio.create_task(
                                 asyncio.sleep(5)
                             )
