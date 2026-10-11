@@ -1,4 +1,4 @@
-import os
+﻿import os
 import asyncio
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -8,6 +8,11 @@ import asyncpg
 import redis.asyncio as redis
 import aio_pika
 import json
+from pydantic import BaseModel
+
+class ChaosToken(BaseModel):
+    enable: bool = True
+    type: str = "default"
 
 app = FastAPI(title="Payment Service")
 
@@ -34,7 +39,7 @@ last_alert_time = 0
 @app.middleware("http")
 async def chaos_middleware(request: Request, call_next):
     global last_alert_time
-    if failure_mode and request.url.path not in ["/metrics", "/chaos/fail"]:
+    if failure_mode and request.url.path not in ["/metrics", "/chaos/fail", "/chaos/token"]:
         await asyncio.sleep(1) # Artificial latency
         if rmq_exchange:
             import time
@@ -96,6 +101,13 @@ async def toggle_failure(enable: bool = True, type: str = "default"):
     global failure_mode, chaos_type
     failure_mode = enable
     chaos_type = type
+    return {"failure_mode": failure_mode, "type": chaos_type}
+
+@app.post("/chaos/token")
+async def toggle_token(req: ChaosToken):
+    global failure_mode, chaos_type
+    failure_mode = req.enable
+    chaos_type = req.type
     return {"failure_mode": failure_mode, "type": chaos_type}
 
 @app.get("/pay")

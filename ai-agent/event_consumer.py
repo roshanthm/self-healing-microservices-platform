@@ -1,24 +1,33 @@
-import os
+﻿import os
 import asyncio
 import json
 import aio_pika
+import time
+import datetime
 from diagnosis import diagnose
 from remediation import execute_remediation, notify_discord, record_incident
 
 RMQ_URL = os.getenv("RABBITMQ_URL")
 debouncer = {}
 
-async def process_incident(service: str, msgs: list):
+async def process_incident(service: str, msgs: list, alert_received_at: float):
     print(f"Processing debounced incident for {service}. Total alerts: {len(msgs)}")
     incident_msg = " | ".join(msgs)
     
     try:
+        from remediation import notify_discord
+        asyncio.create_task(notify_discord(service, "Investigating...", status="detected"))
+    except Exception as e:
+        print(f"Failed to send detected notification: {e}")
+        
+    try:
         diagnosis, context = await diagnose(incident_msg)
         print(f"Diagnosis completed: {diagnosis}")
-        await execute_remediation(diagnosis, incident_msg, context)
+        await execute_remediation(diagnosis, incident_msg, context, alert_received_at)
     except Exception as e:
         err = f"LLM Diagnosis failed: {e}"
         print(f"Failed to handle incident for {service}: {err}")
+        created_at_dt = datetime.datetime.fromtimestamp(alert_received_at)
         await record_incident(
             service=service,
             event_msg=incident_msg,
@@ -28,7 +37,8 @@ async def process_incident(service: str, msgs: list):
             action_taken="None",
             status="escalated_to_human",
             ttr=0,
-            post_mortem=err
+            post_mortem=err,
+            created_at=created_at_dt
         )
         await notify_discord(service, root_cause=err, attempts=1, status="escalated")
     finally:
@@ -67,13 +77,13 @@ async def start_consumer():
                         print(f"Received alert from {service}: {msg}")
                         
                         if service not in debouncer:
-                            debouncer[service] = {"msgs": [msg], "task": None}
+                            debouncer[service] = {"msgs": [msg], "task": None, "alert_received_at": time.time()}
                             task = asyncio.create_task(
                                 asyncio.sleep(5)
                             )
                             
                             def on_timeout(t, s=service):
-                                asyncio.create_task(process_incident(s, debouncer[s]["msgs"]))
+                                asyncio.create_task(process_incident(s, debouncer[s]["msgs"], debouncer[s]["alert_received_at"]))
                                 
                             task.add_done_callback(on_timeout)
                             debouncer[service]["task"] = task

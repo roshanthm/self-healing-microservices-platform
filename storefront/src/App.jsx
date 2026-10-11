@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ShoppingCart, Server, Database, Activity, AlertTriangle, ShieldCheck, Loader2, CheckCircle2 } from 'lucide-react';
 
 const products = [
@@ -60,7 +60,11 @@ function Card1() {
   const startSim = async () => {
     reset();
     try {
-      await fetch(`http://localhost:8002/chaos/fail?enable=true&type=default`, { method: 'POST' });
+      await fetch(`http://localhost:8002/chaos/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable: true, type: 'default' })
+      });
       setStep(1); stepRef.current = 1;
       startRef.current = Date.now();
       
@@ -186,7 +190,11 @@ function Card2() {
   const startSim = async () => {
     reset();
     try {
-      await fetch(`http://localhost:8002/chaos/fail?enable=true&type=cache`, { method: 'POST' });
+      await fetch(`http://localhost:8002/chaos/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable: true, type: 'cache' })
+      });
       setStep(1); stepRef.current = 1;
       startRef.current = Date.now();
       
@@ -263,6 +271,142 @@ function Card2() {
       </div>
     </div>
   )
+}
+
+function PlansPage() {
+  const [status, setStatus] = useState('idle'); 
+  const [subscribedPlan, setSubscribedPlan] = useState(null);
+  const [time, setTime] = useState(0);
+  const [incidentText, setIncidentText] = useState("");
+
+  const startRef = useRef(0);
+
+  const plans = [
+    { name: 'Starter', price: '$29/mo' },
+    { name: 'Pro', price: '$99/mo' },
+    { name: 'Enterprise', price: '$299/mo' }
+  ];
+
+  useEffect(() => {
+    let timer, poll;
+    if (status === 'waiting') {
+      timer = setInterval(() => {
+         const el = Math.floor((Date.now() - startRef.current) / 1000);
+         if (el >= 180) {
+            setStatus('timeout');
+            clearInterval(timer);
+            clearInterval(poll);
+         }
+         setTime(el);
+      }, 1000);
+
+      poll = setInterval(async () => {
+         try {
+            const incRes = await fetch("http://localhost:8000/api/incidents");
+            if (incRes.ok) {
+               const data = await incRes.json();
+               if (data.length > 0) {
+                  const latest = data[0];
+                  const incTime = new Date(latest.created_at).getTime();
+                  if (incTime > startRef.current) { 
+                     setIncidentText(`Approval requested (${latest.status}) at ${Math.floor((Date.now() - startRef.current)/1000)}s`);
+                  }
+               }
+            }
+         } catch(e) {}
+
+         try {
+            const hRes = await fetch("http://localhost:8002/health");
+            if (hRes.ok) {
+               setStatus('recovered');
+               clearInterval(poll);
+               clearInterval(timer);
+            }
+         } catch(e) {}
+      }, 1000);
+    }
+    return () => { clearInterval(timer); clearInterval(poll); };
+  }, [status]);
+
+  const handleSubscribe = async (planName) => {
+    setSubscribedPlan(planName);
+    setStatus('processing');
+    try {
+      const res = await fetch("http://localhost:8002/pay");
+      if (!res.ok) throw new Error("Payment failed");
+      setStatus('success');
+    } catch(e) {
+      startRef.current = Date.now();
+      setStatus('waiting');
+      setTime(0);
+      setIncidentText("");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-8 pb-20">
+       <h2 className="text-2xl font-bold text-fuchsia-400 mb-2">Upgrade your plan</h2>
+       
+       {status === 'success' && (
+         <div className="bg-emerald-900/50 text-emerald-400 p-4 rounded-xl border border-emerald-800 flex items-center justify-center gap-2 font-bold text-lg">
+            <CheckCircle2 className="w-6 h-6" /> Subscription activated: {subscribedPlan}
+         </div>
+       )}
+
+       {status === 'waiting' && (
+         <div className="bg-fuchsia-900/40 text-fuchsia-400 p-6 rounded-xl border border-fuchsia-800/50 flex flex-col items-center gap-4">
+            <Loader2 className="w-8 h-8 animate-spin text-fuchsia-500" />
+            <div className="text-center space-y-2">
+              <p className="font-bold text-lg">Payment is paused. A recovery action is waiting for administrator approval.</p>
+              <p className="opacity-80">Approve on the dashboard</p>
+              <a href="http://localhost:3001" target="_blank" rel="noopener noreferrer" className="inline-flex items-center bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm font-medium mt-2">
+                 Open Dashboard to Approve
+              </a>
+              <p className="font-mono text-sm mt-4">Time elapsed: {time}s</p>
+              {incidentText && <p className="text-xs opacity-70 mt-1">{incidentText}</p>}
+            </div>
+         </div>
+       )}
+
+       {status === 'recovered' && (
+         <div className="bg-emerald-900/40 text-emerald-400 p-6 rounded-xl border border-emerald-800/50 flex flex-col items-center gap-3">
+            <ShieldCheck className="w-8 h-8 text-emerald-500" />
+            <div className="text-center">
+              <p className="font-bold text-lg">Approved and recovered. You can subscribe now.</p>
+            </div>
+         </div>
+       )}
+
+       {status === 'timeout' && (
+         <div className="bg-red-900/40 text-red-400 p-6 rounded-xl border border-red-800/50 flex flex-col items-center gap-3">
+            <AlertTriangle className="w-8 h-8 text-red-500" />
+            <div className="text-center">
+              <p className="font-bold text-lg">Needs administrator attention</p>
+            </div>
+         </div>
+       )}
+
+       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+         {plans.map(p => (
+           <div key={p.name} className="bg-gray-800 p-8 rounded-xl border border-fuchsia-900/30 hover:border-fuchsia-600/50 transition-colors flex flex-col items-center text-center">
+             <h3 className="text-xl font-bold mb-2">{p.name}</h3>
+             <div className="text-3xl font-extrabold text-fuchsia-400 mb-6">{p.price}</div>
+             <button 
+               onClick={() => handleSubscribe(p.name)}
+               disabled={['processing', 'waiting'].includes(status)}
+               className={`w-full py-3 rounded-lg font-bold transition-colors mt-auto text-white
+                 ${status === 'waiting' && subscribedPlan === p.name ? 'bg-fuchsia-800 opacity-50 cursor-not-allowed' :
+                   status === 'recovered' && subscribedPlan === p.name ? 'bg-emerald-600 hover:bg-emerald-700 animate-pulse' :
+                   'bg-fuchsia-600 hover:bg-fuchsia-700 disabled:opacity-80'}`}
+             >
+               {status === 'processing' && subscribedPlan === p.name ? 'Processing...' :
+                status === 'recovered' && subscribedPlan === p.name ? 'Retry Subscribe' : 'Subscribe'}
+             </button>
+           </div>
+         ))}
+       </div>
+    </div>
+  );
 }
 
 function App() {
@@ -344,8 +488,12 @@ function App() {
 
   const simulateOutage = async (enable, type = 'default') => {
     try {
-      await fetch(`http://localhost:8002/chaos/fail?enable=${enable}&type=${type}`, { method: 'POST' });
-      setDemoStatus(enable ? `⚠ Outage Activated! (${type === 'cache' ? 'Cache' : 'DB'} Locked)` : '✅ Systems Restored');
+      await fetch(`http://localhost:8002/chaos/token`, { 
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enable, type })
+      });
+      setDemoStatus(enable ? `Outage Activated! (${type === 'cache' ? 'Cache' : 'DB'} Locked)` : 'Systems Restored');
       setTimeout(() => setDemoStatus(''), 4000);
     } catch (e) {
       console.error(e);
@@ -368,10 +516,10 @@ function App() {
             Store
           </button>
           <button 
-            onClick={() => setView('lab')}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${view === 'lab' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+            onClick={() => setView('plans')}
+            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${view === 'plans' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'}`}
           >
-            Scenario Lab
+            Plans
           </button>
         </div>
 
@@ -480,16 +628,13 @@ function App() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <Card1 />
-          <Card2 />
-        </div>
+        <PlansPage />
       )}
 
       {isLegacy && (
-        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl">
+        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-50">
           <div className="flex flex-col space-y-2 min-w-[160px]">
-            <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Demo Controls</span>
+            <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Demo Controls (Legacy)</span>
             <button 
               onClick={() => simulateOutage(true, 'default')}
               className="flex items-center justify-center px-4 py-2 bg-red-950 hover:bg-red-900 text-red-500 rounded text-sm border border-red-900/50 transition-colors"
@@ -504,7 +649,46 @@ function App() {
               <AlertTriangle className="w-4 h-4 mr-2" />
               Simulate Cache Outage
             </button>
+            {demoStatus && (
+              <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
+                {demoStatus}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
+      {!isLegacy && view === 'store' && (
+        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-50">
+          <div className="flex flex-col space-y-2 min-w-[160px]">
+            <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Demo Controls</span>
+            <button 
+              onClick={() => simulateOutage(true, 'default')}
+              className="flex items-center justify-center px-4 py-2 bg-red-950 hover:bg-red-900 text-red-500 rounded text-sm border border-red-900/50 transition-colors"
+            >
+              <AlertTriangle className="w-4 h-4 mr-2" />
+              Simulate DB Outage
+            </button>
+            {demoStatus && (
+              <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
+                {demoStatus}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!isLegacy && view === 'plans' && (
+        <div className="fixed bottom-4 right-4 bg-gray-950/80 p-4 rounded-xl border border-gray-800 backdrop-blur-sm shadow-2xl z-50">
+          <div className="flex flex-col space-y-2 min-w-[160px]">
+            <span className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-widest text-center">Plans Demo</span>
+            <button 
+              onClick={() => simulateOutage(true, 'cache')}
+              className="flex items-center justify-center px-4 py-2 bg-fuchsia-950 hover:bg-fuchsia-900 text-fuchsia-500 rounded text-sm border border-fuchsia-900/50 transition-colors"
+            >
+              <AlertTriangle className="w-4 h-4 mr-2" />
+              Simulate Cache Outage
+            </button>
             {demoStatus && (
               <div className="mt-2 text-center text-xs font-bold animate-pulse text-amber-500">
                 {demoStatus}
