@@ -42,5 +42,7 @@ const newWaitingUI = `{status === 'waiting' && (
          </div>
        )}`;
 
+
+
 content = content.replace(oldWaitingUI, newWaitingUI);
 fs.writeFileSync('storefront/src/App.jsx', content);
